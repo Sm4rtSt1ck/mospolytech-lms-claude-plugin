@@ -10,3 +10,4 @@
 
 # personal Telegram chat list (lives in the workspace; never commit a copy)
 telegram.yaml
+__pycache__/

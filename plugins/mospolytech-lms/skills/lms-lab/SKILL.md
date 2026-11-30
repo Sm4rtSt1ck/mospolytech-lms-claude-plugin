@@ -35,7 +35,7 @@ model: sonnet
    - нет или устарел токен — пусть выполнит в отдельном окне терминала (не через `!` в Claude Code — там нет TTY) команду получения токена из того сообщения (Linux/macOS/WSL: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/login.sh"`, Windows: `powershell -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/login.ps1"`) и перезапустит сессию;
    - токен есть — `/mcp` → `plugin:mospolytech-lms:moodle` → Reconnect.
 
-   Сам эти скрипты не запускай: им нужен терминал для ввода пароля. **Логин, пароль или токен в чате никогда не проси** — ни от LMS, ни от личного кабинета. Если ЛК (инструменты `mcp__mospolytech__*`) отвечает «Invalid token» или «сессия истекла» — подскажи `setup.sh lk relogin`, а чтобы не повторялось — `setup.sh lk auto` (см. скилл `mospolytech-lms:settings`).
+   Сам эти скрипты не запускай: им нужен терминал для ввода пароля. **Логин, пароль или токен в чате никогда не проси** — ни от LMS, ни от личного кабинета. Если ЛК (инструменты `mcp__mospolytech__*`) отвечает «Invalid token» или «сессия истекла» — подскажи `setup.sh lk relogin`, а чтобы не повторялось — `setup.sh lk auto`; если автовход уже включён — `setup.sh lk restart` (его можно выполнить самому). Своими docker-командами сервер ЛК не трогай (см. скилл `mospolytech-lms:settings`).
 
 ### Профиль: спросить один раз и запомнить
 

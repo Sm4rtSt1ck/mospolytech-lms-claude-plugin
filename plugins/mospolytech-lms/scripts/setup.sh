@@ -11,6 +11,8 @@
 #   setup.sh lk --down        stop the portal server (data is kept)
 #   setup.sh lk relogin       sign in to the portal again (the session expired)
 #   setup.sh lk auto          turn automatic portal re-login on or off
+#   setup.sh lk restart       update the server files from the plugin and restart it
+#   setup.sh lk logs          the server's recent log (read-only)
 #   setup.sh edit <что>       open a settings file: profile, telegram, progress, config, lk, tg
 #
 # Without a terminal (run by Claude) only the steps that need no input are done, and the script says
@@ -290,6 +292,48 @@ lk_compose_files() {
 }
 lk_compose() { (cd "$STATE/lk-mcp" && "${DOCKER[@]}" compose "${COMPOSE_ARGS[@]}" "$@"); }
 
+# The compose files and the re-login patch come from the plugin; a plugin update brings new ones,
+# and every lk command that (re)starts the server copies them first.
+lk_install_files() {
+  local dir="$STATE/lk-mcp" t="$ROOT/templates/lk-mcp"
+  mkdir -p "$dir/patch" || die "не удалось создать $dir"
+  cp "$t/docker-compose.yaml" "$t/docker-compose.host.yaml" "$dir/" \
+    && cp "$t/patch/sitecustomize.py" "$dir/patch/" || die "не удалось скопировать файлы сервера в $dir"
+}
+
+# The compose config hash of the running server ("" if it is not created).
+lk_running_hash() {
+  local id
+  id="$(lk_compose ps -q mcp 2>/dev/null | head -n1)"
+  [[ -n "$id" ]] || return 0
+  "${DOCKER[@]}" inspect "$id" --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' 2>/dev/null
+}
+
+lk_wait_health() {
+  local i
+  for i in $(seq 1 60); do
+    curl -fsS "http://127.0.0.1:$LK_PORT/health" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  die "сервер не ответил на /health за 2 минуты. Подробности: setup.sh lk logs"
+}
+
+# Starts the server with the current files; tells whether it was restarted. Never another way:
+# a different project name (-p) or a missing override file starts a second copy next to this one.
+lk_up() {
+  local before after
+  before="$(lk_running_hash)"
+  lk_compose up -d --remove-orphans >/dev/null 2>&1 \
+    || die "docker compose up завершился ошибкой. Подробности: setup.sh lk logs"
+  lk_wait_health
+  after="$(lk_running_hash)"
+  if [[ -n "$before" && "$before" == "$after" ]]; then
+    ok "сервер работает, настройки не изменились — перезапуск не понадобился"
+  else
+    ok "сервер запущен с текущими настройками: http://127.0.0.1:$LK_PORT"
+  fi
+}
+
 # Postgres applies POSTGRES_PASSWORD only when it creates the database. If the pgdata volume is older
 # than this .env (the folder was deleted and set up again, or an earlier attempt), migrate and the
 # server fail with "password authentication failed". Start the database alone and set the password
@@ -380,13 +424,19 @@ lk() {
       grep -q '^LK_AUTO_RELOGIN=1' "$dir/lk-login.env" 2>/dev/null \
         || say "Чтобы не входить вручную каждый раз: setup.sh lk auto"
       return ;;
-    auto)
+    auto|restart)
       [[ -f "$dir/docker-compose.yaml" ]] || die "сервер личного кабинета не устанавливался: setup.sh lk"
       ensure_docker
       lk_compose_files
-      lk_auto_config
-      lk_compose up -d mcp >/dev/null 2>&1 || die "не удалось перезапустить сервер. Подробности:"$'\n'"  cd \"$dir\" && docker compose ${COMPOSE_ARGS[*]} logs mcp"
-      ok "сервер перезапущен с новыми настройками"
+      [[ "$1" == auto ]] && lk_auto_config
+      lk_install_files
+      lk_up
+      return ;;
+    logs)
+      [[ -f "$dir/docker-compose.yaml" ]] || die "сервер личного кабинета не устанавливался: setup.sh lk"
+      ensure_docker
+      lk_compose_files
+      lk_compose logs --tail "${2:-60}" mcp
       return ;;
   esac
   if [[ "${1:-}" == --down ]]; then
@@ -397,8 +447,7 @@ lk() {
     return
   fi
   ensure_docker
-  mkdir -p "$dir" || die "не удалось создать $dir"
-  cp "$ROOT/templates/lk-mcp/docker-compose.yaml" "$ROOT/templates/lk-mcp/docker-compose.host.yaml" "$dir/"
+  lk_install_files
   lk_compose_files
   if [[ ! -s "$dir/.env" ]]; then
     say "Создаю настройки сервера (пароль базы и ключ шифрования — случайные)…"
@@ -421,15 +470,8 @@ lk() {
     say "Сервер работает в сети хоста: исключения доменов в VPN-клиенте действуют и на него."
   fi
   lk_sync_db_password
-  lk_compose up -d --remove-orphans || die "docker compose up завершился ошибкой. Подробности:"$'\n'"  cd \"$dir\" && docker compose ${COMPOSE_ARGS[*]} logs"
-  local i
-  for i in $(seq 1 60); do
-    curl -fsS "http://127.0.0.1:$LK_PORT/health" >/dev/null 2>&1 && break
-    sleep 2
-  done
-  curl -fsS "http://127.0.0.1:$LK_PORT/health" >/dev/null 2>&1 \
-    || die "сервер не ответил на /health за 2 минуты. Подробности:"$'\n'"  cd \"$dir\" && docker compose ${COMPOSE_ARGS[*]} logs mcp"
-  ok "сервер работает: http://127.0.0.1:$LK_PORT (перезапускается вместе с Docker)"
+  lk_up
+  say "  Сервер запускается вместе с Docker и работает в фоне; остановить — setup.sh lk --down."
 
   if mcp_registered mospolytech; then
     ok "mospolytech уже подключён к Claude Code"
@@ -581,7 +623,7 @@ case "${1:-}" in
   status)    status ;;
   lms|login) shift; lms "$@" ;;
   telegram|tg) telegram ;;
-  lk)        shift; lk "${1:-}" ;;
+  lk)        shift; lk "$@" ;;
   edit|open) shift; edit_settings "${1:-}" ;;
   -h|--help|help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | grep '^#' | sed 's/^# \{0,1\}//' ;;
   *) die "неизвестная команда: $1 (см. setup.sh --help)" ;;

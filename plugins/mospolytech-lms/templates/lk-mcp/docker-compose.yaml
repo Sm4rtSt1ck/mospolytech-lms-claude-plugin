@@ -1,8 +1,9 @@
 # mospolytech-mcp (https://github.com/EDeev/mospolytech-mcp) for one student, on this computer only.
 # Based on the project's deploy/docker-compose.yaml: image pinned by digest (LK_IMAGE, set by setup.sh),
 # port bound to 127.0.0.1.
-# scripts/setup.sh copies this file next to a generated .env (Postgres password, MCP_SECRET_KEY)
-# and runs `docker compose up -d`. Data stays in the "pgdata" volume between restarts and updates.
+# scripts/setup.sh copies this file (and patch/) next to a generated .env (Postgres password,
+# MCP_SECRET_KEY) and runs `docker compose up -d`. Start, stop and restart it only through setup.sh:
+# the project name, the host-network override and the patch must stay the same. Data stays in the "pgdata" volume between restarts and updates.
 name: mospolytech-lms-lk
 
 services:
@@ -38,12 +39,16 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       MCP_SECRET_KEY: ${MCP_SECRET_KEY}
       MCP_PUBLIC_URL: http://127.0.0.1:${LK_PORT}
+      # patch/sitecustomize.py: automatic re-login on the portal's 400 "Invalid token" (see the file).
+      PYTHONPATH: /opt/mospolytech-lms-patch
     # Optional automatic re-login (setup.sh lk auto): LK_AUTO_RELOGIN, MPU_LOGIN, MPU_PASSWORD.
     # Raw format: a password with "$" must reach the server as typed.
     env_file:
       - path: ./lk-login.env
         required: false
         format: raw
+    volumes:
+      - ./patch:/opt/mospolytech-lms-patch:ro
     ports:
       - "127.0.0.1:${LK_PORT}:8000"
     depends_on:

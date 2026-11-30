@@ -68,6 +68,30 @@ expect "custom documents_dir"     deny  guard-upload.sh "{\"tool_input\":{\"path
 rm "$WS/profile.yaml"
 CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="" expect "no workspace" deny guard-upload.sh "{\"tool_input\":{\"path\":\"$WS/documents/c1/lab-1/report.pdf\"}}"
 
+echo "== lk relogin patch (sitecustomize against a stub of mospolytech_mcp.auth)"
+if command -v python3 >/dev/null; then
+  PP="$TMP/pypatch"; mkdir -p "$PP/mospolytech_mcp"
+  : > "$PP/mospolytech_mcp/__init__.py"
+  cat > "$PP/mospolytech_mcp/auth.py" <<'PYEOF'
+class APIError(Exception):
+    def __init__(self, op, status_code, body):
+        self.op, self.status_code, self.body = op, status_code, body
+def _is_auth_failure(exc):
+    return isinstance(exc, APIError) and exc.op == "lk_api" and exc.status_code == 400 and not exc.body.strip()
+PYEOF
+  got="$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PLUGIN/templates/lk-mcp/patch:$PP" python3 -c '
+from mospolytech_mcp import auth as a
+E = a.APIError
+print(a._is_auth_failure(E("lk_api", 400, "{\"error\":\"Invalid token\"}")), a._is_auth_failure(E("lk_api", 400, "")),
+      a._is_auth_failure(E("lk_api", 400, "bad request")), a._is_auth_failure(E("lk_api", 500, "Invalid token")))' 2>/dev/null)"
+  [[ "$got" == "True True False False" ]] && pass "patch: Invalid token = rejected session, other errors unchanged" || fail "patch: Invalid token = rejected session" "$got"
+  got="$(cd "$TMP" && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PLUGIN/templates/lk-mcp/patch" python3 -c 'print("up")' 2>&1)"
+  [[ "$got" == *"not applied"*"up" ]] && pass "patch: harmless without mospolytech_mcp" || fail "patch: harmless without mospolytech_mcp" "$got"
+fi
+grep -q 'PYTHONPATH: /opt/mospolytech-lms-patch' "$PLUGIN/templates/lk-mcp/docker-compose.yaml" \
+  && grep -q './patch:/opt/mospolytech-lms-patch:ro' "$PLUGIN/templates/lk-mcp/docker-compose.yaml" \
+  && pass "compose mounts the patch" || fail "compose mounts the patch"
+
 echo "== guard-submit"
 expect "file submission asks"     ask   guard-submit.sh '{"tool_input":{"assignment_id":1,"item_id":123,"finalize":true}}'
 expect "text submission asks"     ask   guard-submit.sh '{"tool_input":{"assignment_id":1,"text":"<p>Ответ, \"в кавычках\"</p>"}}'
@@ -171,6 +195,14 @@ out="$(run_ss env HOME="$FAKEHOME" CLAUDE_PLUGIN_OPTION_CONNECT_TELEGRAM=true CL
 [[ "$out" == *"не подключён"* ]] && fail "registered MCP servers not reported" "$out" || pass "registered MCP servers not reported"
 out="$(run_ss env HOME="$TMP/nohome" CLAUDE_PLUGIN_OPTION_CONNECT_TELEGRAM=false)"
 [[ "$out" == *"не подключён"* ]] && fail "unticked components not reported" "$out" || pass "unticked components not reported"
+LKS="$TMP/xdg/mospolytech-lms/lk-mcp"; mkdir -p "$LKS/patch"
+cp "$PLUGIN/templates/lk-mcp/docker-compose.yaml" "$PLUGIN/templates/lk-mcp/docker-compose.host.yaml" "$LKS/"
+cp "$PLUGIN/templates/lk-mcp/patch/sitecustomize.py" "$LKS/patch/"
+out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg")"
+[[ "$out" == *"lk restart"* ]] && fail "portal server files up to date: no reminder" "$out" || pass "portal server files up to date: no reminder"
+rm "$LKS/patch/sitecustomize.py"
+out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg")"
+[[ "$out" == *"lk restart"* ]] && pass "outdated portal server files: lk restart reminder" || fail "outdated portal server files: lk restart reminder" "$out"
 
 echo "== install.sh: tools fail independently"
 IN_DATA="$TMP/indata"
@@ -239,6 +271,8 @@ out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" bash "$SCRI
 [[ $code != 0 && "$out" == *"неизвестный файл настроек"* ]] && pass "edit rejects unknown names" || fail "edit rejects unknown names" "$out"
 out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" bash "$SCRIPTS/setup.sh" lk relogin 2>&1 </dev/null)"; code=$?
 [[ $code != 0 && "$out" == *"не устанавливался"* ]] && pass "lk relogin without a server" || fail "lk relogin without a server" "$out"
+out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" bash "$SCRIPTS/setup.sh" lk restart 2>&1 </dev/null)"; code=$?
+[[ $code != 0 && "$out" == *"не устанавливался"* ]] && pass "lk restart without a server" || fail "lk restart without a server" "$out"
 eval "$(sed -n '/^ok() /p;/^promote_labelled_session()/,/^}$/p;/^ensure_shared_lock()/,/^}$/p' "$SCRIPTS/setup.sh")"
 G="" N=""
 printf 'TELEGRAM_API_ID=1\nTELEGRAM_API_HASH=x\nTELEGRAM_SESSION_STRING_PERSONAL=abc123\n' > "$TMP/tg.env"

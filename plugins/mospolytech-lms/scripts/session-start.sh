@@ -173,6 +173,23 @@ if opt_on "${CLAUDE_PLUGIN_OPTION_CONNECT_LK:-}" && ! mcp_registered mospolytech
   warnings+=("mospolytech-lms: в настройках отмечен личный кабинет, но mospolytech-mcp не подключён. Выполните в отдельном окне терминала (не через «!» в Claude Code): $SETUP_CMD lk")
 fi
 
+# The portal server runs from copies of templates/lk-mcp made by setup.sh. After a plugin update
+# that changed them (e.g. the re-login fix), the running server still uses the old ones.
+if is_windows && [[ -n "${LOCALAPPDATA:-}" ]] && command -v cygpath >/dev/null; then
+  LK_DIR="$(cygpath -u "$LOCALAPPDATA")/mospolytech-lms/lk-mcp"
+else
+  LK_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/mospolytech-lms/lk-mcp"
+fi
+if [[ -f "$LK_DIR/docker-compose.yaml" ]]; then
+  lk_stale=""
+  for f in docker-compose.yaml docker-compose.host.yaml patch/sitecustomize.py; do
+    cmp -s "$ROOT/templates/lk-mcp/$f" "$LK_DIR/$f" || lk_stale=1
+  done
+  if [[ -n "$lk_stale" ]]; then
+    warnings+=("mospolytech-lms: обновились файлы сервера личного кабинета (в том числе исправление автовхода в ЛК). Примените: $SETUP_CMD lk restart — пароль не нужен, Claude может выполнить это сам с вашего согласия.")
+  fi
+fi
+
 if ((${#path_added[@]})); then
   warnings+=("mospolytech-lms: команда unitask добавлена в терминал ($(IFS=';'; echo "${path_added[*]}")). Откройте новое окно терминала, чтобы она заработала.")
 fi
