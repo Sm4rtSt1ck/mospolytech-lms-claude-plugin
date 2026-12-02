@@ -67,6 +67,14 @@ printf 'paths:\n  documents_dir: "works" # custom\n' > "$WS/profile.yaml"
 expect "custom documents_dir"     deny  guard-upload.sh "{\"tool_input\":{\"path\":\"$WS/documents/c1/lab-1/report.pdf\"}}"
 rm "$WS/profile.yaml"
 CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="" expect "no workspace" deny guard-upload.sh "{\"tool_input\":{\"path\":\"$WS/documents/c1/lab-1/report.pdf\"}}"
+# Folders «key — title»: spaces, an em dash and Cyrillic in the workspace, subject and work names.
+WSU="$TMP/Учёба 2026"
+SUBJ="$WSU/documents/web — Веб-разработка"
+mkdir -p "$SUBJ/lab-2 — REST API"
+echo report > "$SUBJ/lab-2 — REST API/Отчёт ЛР2.pdf"
+CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="$WSU" expect "key — title folders, spaces, Cyrillic" allow guard-upload.sh "{\"tool_input\":{\"path\":\"$SUBJ/lab-2 — REST API/Отчёт ЛР2.pdf\"}}"
+CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="$WSU" expect "relative path with spaces" allow guard-upload.sh "{\"cwd\":\"$WSU\",\"tool_input\":{\"path\":\"documents/web — Веб-разработка/lab-2 — REST API/Отчёт ЛР2.pdf\"}}"
+CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="$WSU" expect "escape from a key — title folder" deny guard-upload.sh "{\"tool_input\":{\"path\":\"$SUBJ/../../../outside.pdf\"}}"
 
 echo "== lk relogin patch (sitecustomize against a stub of mospolytech_mcp.auth)"
 if command -v python3 >/dev/null; then
@@ -119,6 +127,18 @@ for want in "«Задание практика 1» — История\\n" "Фа�
 done
 out="$(printf '{"tool_input":{"assignment_id":9,"text":"<p>one two three</p>"}}' | CLAUDE_PLUGIN_DATA="$DLG/data" bash "$SCRIPTS/guard-submit.sh")"
 [[ "$out" == *"задание 9 в LMS"* && "$out" == *"Ответ текстом, слов: 3"* ]] && pass "dialog without snapshot" || fail "dialog without snapshot" "$out"
+# The snapshot in a «key — title» work folder (subject/work) is found, the file name keeps its spaces.
+printf '{"assignment_id":2001,"cmid":5001,"course":"Веб-программирование","draft_required":false,"name":"2. REST API"}' \
+  > "$SUBJ/lab-2 — REST API/assignment.json"
+printf '{"tool_input":{"path":"%s"},"tool_response":{"uploaded":true,"item_id":999,"filename":"Отчёт ЛР2.pdf"}}' "$SUBJ/lab-2 — REST API/Отчёт ЛР2.pdf" \
+  | CLAUDE_PLUGIN_DATA="$DLG/data" bash "$SCRIPTS/record-upload.sh"
+printf '{"tool_input":{"path":"%s"},"tool_response":{"uploaded":true,"item_id":1000}}' "$SUBJ/lab-2 — REST API/Отчёт ЛР2.pdf" \
+  | CLAUDE_PLUGIN_DATA="$DLG/data" bash "$SCRIPTS/record-upload.sh"
+grep -q $'^1000\tОтчёт ЛР2.pdf$' "$DLG/data/uploads.tsv" && pass "upload recorded from a path with spaces" || fail "upload recorded from a path with spaces" "$(cat "$DLG/data/uploads.tsv")"
+out="$(printf '{"tool_input":{"assignment_id":2001,"item_id":999}}' | CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="$WSU" CLAUDE_PLUGIN_DATA="$DLG/data" bash "$SCRIPTS/guard-submit.sh")"
+for want in "«2. REST API» — Веб-программирование" "Файл: Отчёт ЛР2.pdf"; do
+  [[ "$out" == *"$want"* ]] && pass "dialog from a key — title folder: $want" || fail "dialog from a key — title folder: $want" "$out"
+done
 
 echo "== session-start (downloads moodle-mcp and Typst, verifies checksums)"
 export CLAUDE_PLUGIN_ROOT="$PLUGIN" CLAUDE_PLUGIN_DATA="$TMP/data"
