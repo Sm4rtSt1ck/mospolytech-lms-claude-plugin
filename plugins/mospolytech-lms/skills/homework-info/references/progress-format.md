@@ -149,7 +149,7 @@
 
 ### Как строить `ref`
 
-- **Telegram.** Ссылку на сообщение даёт инструмент `get_message_link` telegram-mcp (только чтение):
+- **Telegram.** Ссылку на сообщение даёт инструмент `get_message_link` telegram-mcp (только чтение) с `thread: true` – без него у форума пропадает тема:
   - закрытая супергруппа или канал – `https://t.me/c/<id без -100>/<msg_id>`;
   - форум – `https://t.me/c/<id>/<topic_id>/<msg_id>`;
   - публичный чат – `https://t.me/<username>/<msg_id>`.
