@@ -16,10 +16,12 @@ func main() {
 	cfgFlag := flag.String("config", "", "путь к файлу настроек (по умолчанию – в папке настроек пользователя)")
 	getFile := flag.Bool("get-file", false, "напечатать путь к файлу задач из настроек и выйти")
 	setFile := flag.String("set-file", "", "записать в настройки путь к файлу задач и выйти")
+	getDocs := flag.Bool("get-docs", false, "напечатать папку документов из настроек и выйти")
+	setDocs := flag.String("set-docs", "", "записать в настройки папку документов (файлы источников) и выйти")
 	showVersion := flag.Bool("version", false, "напечатать версию и выйти")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Использование: unitask [-config настройки.json] [задачи.json]\n")
-		fmt.Fprintf(os.Stderr, "             unitask -get-file | -set-file задачи.json | -version\n\n")
+		fmt.Fprintf(os.Stderr, "             unitask -get-file | -set-file задачи.json | -get-docs | -set-docs папка | -version\n\n")
 		fmt.Fprintf(os.Stderr, "Без аргумента открывается файл из настроек.\n\n")
 		flag.PrintDefaults()
 	}
@@ -49,6 +51,17 @@ func main() {
 		}
 		return
 	}
+	if *setDocs != "" {
+		abs, err := filepath.Abs(expandPath(*setDocs))
+		if err != nil {
+			abs = *setDocs
+		}
+		if err := setDocsPath(cfgPath, abs); err != nil {
+			fmt.Fprintf(os.Stderr, "не удалось записать настройки %s: %v\n", cfgPath, err)
+			os.Exit(1)
+		}
+		return
+	}
 	cfg, exists, err := loadConfig(cfgPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "не удалось прочитать настройки %s: %v\n", cfgPath, err)
@@ -57,6 +70,12 @@ func main() {
 	if *getFile {
 		if cfg.FilePath != "" {
 			fmt.Println(expandPath(cfg.FilePath))
+		}
+		return
+	}
+	if *getDocs {
+		if cfg.DocumentsDir != "" {
+			fmt.Println(expandPath(cfg.DocumentsDir))
 		}
 		return
 	}

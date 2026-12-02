@@ -111,6 +111,19 @@ if [[ -n "$DATA" && -n "$PROGRESS" && -f "$PROGRESS" && -x "$UNITASK" ]]; then
   fi
 fi
 
+# unitask finds source files under the documents folder (<docs>/<subject key> — …/<file>). Same rule as
+# for the file: set it when unitask has none or its folder is gone. An older unitask without -get-docs
+# exits non-zero here and is skipped silently.
+if [[ -n "$DATA" && -n "$WS" && -x "$UNITASK" ]]; then
+  DOCS="$(profile_path documents_dir documents)"
+  if [[ -d "$DOCS" ]] && cur_docs="$("$UNITASK" -get-docs 2>/dev/null | tr -d '\r')"; then
+    if [[ -z "$cur_docs" || ! -d "$(to_unix "$cur_docs")" ]]; then
+      "$UNITASK" -set-docs "$(native_path "$DOCS")" >/dev/null 2>&1 \
+        || warnings+=("mospolytech-lms: не удалось прописать папку документов в настройки unitask.")
+    fi
+  fi
+fi
+
 # pandoc downloaded by install.sh: put the data bin directory on PATH for this session's Bash tool.
 PANDOC=""
 if command -v pandoc >/dev/null; then PANDOC="$(command -v pandoc)"

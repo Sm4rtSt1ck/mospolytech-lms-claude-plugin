@@ -131,26 +131,22 @@ func TestEmptySemesterNewSubject(t *testing.T) {
 func TestSubjectPanel(t *testing.T) {
 	m := newModel(defaultConfig(), filepath.Join(t.TempDir(), "c.json"), false, samplePath(t))
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	anim := func() {
-		for i := 0; i < 30 && m.panel; i++ {
-			m.View()
-			m.Update(animMsg{})
-		}
-	}
 	press(m, "e")
 	if !m.panel || m.scr != scrBoard {
-		t.Fatal("карточка предмета должна открываться блоком на доске")
+		t.Fatal("окно предмета должно открываться поверх доски")
 	}
-	anim()
 	v := ansi.Strip(m.View())
-	if !strings.Contains(v, "предмет · записей") || !strings.Contains(v, "выполнено") {
-		t.Fatal("блок предмета и полоса прогресса должны быть видны вместе:\n" + v)
+	if !strings.Contains(v, "предмет · записей") {
+		t.Fatal("окно предмета не видно:\n" + v)
 	}
-	if strings.Index(v, "предмет · записей") > strings.Index(v, "выполнено") {
-		t.Fatal("блок должен быть над полосой прогресса")
+	// отступ от краёв терминала
+	for _, l := range strings.Split(v, "\n") {
+		if strings.Contains(l, "╭") && !strings.HasPrefix(l, strings.Repeat(" ", panelMarginX)) {
+			t.Fatalf("окно должно отступать от края на %d: %q", panelMarginX, l)
+		}
 	}
 	t.Log("\n" + v)
-	// правка поля в блоке
+	// правка поля в окне
 	m.focusField(nameKey(m.detail))
 	press(m, "enter")
 	m.editor.SetValue("Переименованный")
@@ -159,8 +155,7 @@ func TestSubjectPanel(t *testing.T) {
 		t.Fatal("название не изменилось")
 	}
 	press(m, "e")
-	anim()
 	if m.panel || m.detail != nil {
-		t.Fatal("блок не закрылся")
+		t.Fatal("окно не закрылось")
 	}
 }

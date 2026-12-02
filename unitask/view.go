@@ -36,9 +36,15 @@ func (m *model) frame(body func(w, h int) string) string {
 	footer := m.footer()
 	bh := m.h - 1 - lipgloss.Height(footer)
 	var b string
-	if m.picker != nil {
+	switch {
+	case m.showHelp:
+		b = lipgloss.Place(m.w, bh, lipgloss.Center, lipgloss.Center, m.viewHelp(bh))
+	case m.picker != nil:
 		b = lipgloss.Place(m.w, bh, lipgloss.Center, lipgloss.Center, m.viewPicker())
-	} else {
+	case m.panel && m.scr == scrBoard:
+		pw, ph := max(20, m.w-2*panelMarginX), max(6, bh-2*panelMarginY)
+		b = lipgloss.Place(m.w, bh, lipgloss.Center, lipgloss.Center, m.viewPanel(pw, ph))
+	default:
 		b = body(m.w, bh)
 	}
 	b = lipgloss.NewStyle().Height(bh).MaxHeight(bh).Render(b)
@@ -100,12 +106,14 @@ func (m *model) helpText() string {
 		return "↑↓ выбор · enter выбрать · esc отмена"
 	case m.scr == scrDetail && m.editing:
 		return "enter сохранить · alt+enter / ctrl+j новая строка · esc отмена"
+	case m.showHelp:
+		return "любая клавиша – закрыть справку"
 	case m.panel && m.editing:
 		return "enter сохранить · alt+enter / ctrl+j новая строка · esc отмена"
 	case m.panel:
-		return "карточка предмета: ↑↓ поле · enter изменить · a добавить поле · d удалить поле · F2 переименовать · u отменить · e / esc закрыть"
+		return "предмет: ↑↓ поле · PgUp/PgDn прокрутка · enter изменить · o открыть ссылку · f открыть файл · a добавить поле · d удалить поле · F2 переименовать · u отменить · ? справка · e / esc закрыть"
 	case m.scr == scrDetail:
-		return "↑↓ поле · enter изменить · p другой предмет · a добавить поле · d удалить поле · ⇧←/⇧→ статус · F2 переименовать предмет · D удалить задачу · u отменить · esc назад"
+		return "↑↓ поле · enter изменить · o открыть ссылку · f открыть файл · p другой предмет · a добавить поле · d удалить поле · ⇧←/⇧→ статус · F2 переименовать предмет · D удалить задачу · u отменить · ? справка · esc назад"
 	case m.scr == scrSettings && m.setEditing:
 		return "enter сохранить · esc отмена"
 	case m.scr == scrSettings:
@@ -113,7 +121,7 @@ func (m *model) helpText() string {
 	case m.root == nil:
 		return "r перечитать · s настройки · q выход"
 	}
-	return "n новая задача · v предмет · c семестр ([ ] соседний) · e карточка предмета · t задачи/события/все · F2 переименовать предмет · ←↑↓→ выбор · ⇧←/⇧→ или </> перенести · 1-9 в колонку · enter открыть · D удалить · / поиск · o сортировка · u отменить · r перечитать · s настройки · q выход"
+	return "? справка · n новая задача · v предмет · c семестр ([ ] соседний) · e окно предмета · t задачи/события/все · F2 переименовать предмет · ←↑↓→ выбор · ⇧←/⇧→ или </> перенести · 1-9 в колонку · enter открыть · D удалить · / поиск · o сортировка · u отменить · r перечитать · s настройки · q выход"
 }
 
 // ---------- первый запуск ----------
@@ -165,14 +173,6 @@ func (m *model) viewBoard(w, h int) string {
 		return "\n  " + m.st.err.Render(msg)
 	}
 	top := ""
-	if m.panel {
-		if p := m.viewPanel(w, h*45/100); p != "" {
-			top = p + "\n"
-		}
-	}
-	if top != "" {
-		h -= lipgloss.Height(top) - 1 // top заканчивается переводом строки
-	}
 	bar := m.progressBar(w)
 	from, vis, colW := m.visibleCols(w, 26)
 	var cols []string
@@ -370,7 +370,10 @@ func (m *model) fmtField(k string, v *Node, status string, width int) string {
 	plain := lipgloss.NewStyle().Width(width)
 	lk := strings.ToLower(k)
 	if inKeys(k, noteKeys) && v.Kind == KArray {
-		return m.fmtNotes(v, width)
+		return strings.Join(m.fmtNotes(v, nil, width), "\n")
+	}
+	if isSourceList(k, v) && v.Kind == KArray {
+		return strings.Join(m.fmtSources(v, nil, width), "\n")
 	}
 	if lk == "read_until" && v.Kind == KObject {
 		return m.fmtReadUntil(v)
@@ -493,15 +496,28 @@ func (m *model) fieldLines(w, avail int, status, group string) []string {
 			m.st.info.Bold(true).Render(group) + m.st.dim.Render("  (enter – выбрать другой)")
 		blocks = append(blocks, []string{line, ""})
 	}
+	resolve := m.resolverFor(m.cardGroup())
 	for i, fi := range vis {
 		f := n.Fields[fi]
-		val := m.fmtField(f.Key, f.Val, status, valW)
 		ks := m.st.dim
 		mark := "  "
 		if i == m.dField {
 			ks = lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
 			mark = lipgloss.NewStyle().Foreground(m.theme.Accent).Render("▸ ")
 		}
+		if isSourceList(f.Key, f.Val) { // раздел «Источники» на всю ширину
+			count := 0
+			if f.Val != nil && f.Val.Kind == KArray {
+				count = len(f.Val.Items)
+			}
+			bl := []string{"", mark + ks.Render("Источники") + m.st.dim.Render(fmt.Sprintf(" (%d) · %s", count, f.Key))}
+			for _, l := range m.fmtSources(f.Val, resolve, max(10, w-6)) {
+				bl = append(bl, "    "+l)
+			}
+			blocks = append(blocks, bl)
+			continue
+		}
+		val := m.fmtField(f.Key, f.Val, status, valW)
 		keyCell := ks.Render(ansi.Truncate(f.Key, keyW, "…"))
 		keyCell += strings.Repeat(" ", keyW-lipgloss.Width(keyCell))
 		var bl []string
@@ -543,9 +559,16 @@ func (m *model) editBoxView(w int) string {
 		return ""
 	}
 	title := m.st.bold.Render("Изменить «"+m.editKey+"»") + m.st.dim.Render(" ("+kindName(m.editKind)+")")
-	if m.editNotes {
+	switch m.editList {
+	case listNotes:
 		title = m.st.bold.Render("Заметки «"+m.editKey+"»") +
-			m.st.dim.Render(" – по заметке на строку: текст [источник, ГГГГ-ММ-ДД]")
+			m.st.dim.Render(" – по заметке на строку: текст [tg|lms|lk | чат | ссылка или цитата | ГГГГ-ММ-ДД-чч-мм | файл]")
+	case listSources:
+		title = m.st.bold.Render("Источники «"+m.editKey+"»") +
+			m.st.dim.Render(" – по источнику на строку: ссылка или «цитата» описание [tg|lms|lk | чат | ГГГГ-ММ-ДД-чч-мм | файл]")
+	}
+	if m.editList != 0 {
+		title += "\n" + m.st.dim.Render("пустые места в конце скобок можно опустить · \\| \\[ \\] внутри скобок – сами символы · пустая строка удаляет пункт")
 	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(m.theme.Accent).
 		Padding(0, 1).Width(w - 2).Render(title + "\n" + m.editor.View())

@@ -3,6 +3,7 @@
 # real binary through ~/.local/bin or the Windows user PATH). Claude uses it non-interactively:
 #   unitask -get-file              path to progress.json in unitask's settings
 #   unitask -set-file <path>       after moving progress.json (also update paths.progress_file)
+#   unitask -get-docs / -set-docs <dir>   documents folder (source files); after moving documents_dir
 set -euo pipefail
 
 # The Bash tool does not receive CLAUDE_PLUGIN_DATA; find the data directory by its id prefix.

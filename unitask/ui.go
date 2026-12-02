@@ -92,17 +92,19 @@ type model struct {
 
 	viewSem string // архивный семестр, который сейчас открыт; пусто – текущий
 
-	// карточка предмета – блок над полосой прогресса
-	panel        bool
-	panelClosing bool
-	panelH       int
-	panelTarget  int
+	// окно предмета – модальное окно поверх доски (panel.go)
+	panel       bool
+	panelScroll int // первая видимая строка
+	panelSeen   int // поле, для которого уже подобрана прокрутка
+	panelAvail  int // сколько строк окна видно
+
+	showHelp bool // справка «?»
 
 	detail      *Node
 	detailGroup *Group // не nil – открыта карточка группы, а не задачи
 	dField      int
 	editor      textarea.Model
-	editNotes   bool // редактируется список заметок (см. notes.go)
+	editList    int // 0 – обычное поле, listNotes / listSources – список по строке на пункт
 	editing     bool
 	editKey     string
 	editKind    Kind
@@ -118,6 +120,11 @@ type model struct {
 	msg    string
 	msgErr bool
 }
+
+const (
+	listNotes = 1 + iota
+	listSources
+)
 
 func newInput(prompt string) textinput.Model {
 	ti := textinput.New()
@@ -345,8 +352,8 @@ func (m *model) restoreFocus(id *taskIdent) {
 		m.selectNode(n)
 	}
 	if m.panel {
-		// узлы пересозданы – карточка предмета больше не актуальна
-		m.closePanel(false)
+		// узлы пересозданы – окно предмета больше не актуально
+		m.closePanel()
 	}
 	if m.scr != scrDetail {
 		return
@@ -379,19 +386,20 @@ func (m *model) checkExternal() {
 		return
 	}
 	ident := m.focusIdent()
-	panelGroup := ""
-	if m.panel && !m.panelClosing {
+	panelGroup, field, scroll := "", m.dField, m.panelScroll
+	if m.panel {
 		if g := m.groupNow(); g != nil {
 			panelGroup = g.Name
 		}
 	}
 	m.load()
 	m.restoreFocus(ident)
-	if panelGroup != "" { // карточка предмета остаётся открытой
+	if panelGroup != "" { // окно предмета остаётся открытым там же
 		for i := range m.groups {
 			if m.groups[i].Name == panelGroup {
 				m.openPanel(&m.groups[i])
-				m.panelH = panelOpen
+				m.dField, m.panelScroll, m.panelSeen = field, scroll, field
+				m.clampField()
 				break
 			}
 		}
@@ -708,6 +716,12 @@ func (m *model) detailFields() []int {
 		}
 		out = append(out, i)
 	}
+	if m.detailGroup != nil { // окно предмета: сведения, заметки, источники
+		sort.SliceStable(out, func(a, b int) bool {
+			fa, fb := m.detail.Fields[out[a]], m.detail.Fields[out[b]]
+			return m.fieldRank(fa.Key, fa.Val) < m.fieldRank(fb.Key, fb.Val)
+		})
+	}
 	return out
 }
 
@@ -790,11 +804,14 @@ func (m *model) editField(k string) {
 
 func (m *model) startEdit(k string) {
 	v := m.detail.Get(k)
-	m.editKey, m.editKind, m.editNotes = k, KNull, false
+	m.editKey, m.editKind, m.editList = k, KNull, 0
 	text := ""
 	if m.isNoteList(k, v, m.detailGroup != nil) {
-		m.editKind, m.editNotes = KArray, true
+		m.editKind, m.editList = KArray, listNotes
 		text = notesToText(v)
+	} else if isSourceList(k, v) {
+		m.editKind, m.editList = KArray, listSources
+		text = sourcesToText(v)
 	} else if v != nil {
 		m.editKind = v.Kind
 		switch v.Kind {
@@ -829,12 +846,21 @@ func convertValue(kind Kind, txt string) (*Node, error) {
 }
 
 func (m *model) finishEdit() {
-	nv, err := convertValue(m.editKind, m.editor.Value())
-	if m.editNotes {
-		nv, err = parseNotes(m.editor.Value()), nil
+	var nv *Node
+	var err error
+	switch m.editList {
+	case listNotes:
+		nv, err = parseNotes(m.editor.Value(), m.detail.Get(m.editKey))
+	case listSources:
+		nv, err = parseSources(m.editor.Value(), m.detail.Get(m.editKey))
+	default:
+		nv, err = convertValue(m.editKind, m.editor.Value())
+		if err != nil {
+			err = fmt.Errorf("некорректный JSON: %w", err)
+		}
 	}
 	if err != nil {
-		m.setMsg("некорректный JSON: "+err.Error(), true)
+		m.setMsg(err.Error(), true)
 		return
 	}
 	m.editing = false
@@ -890,8 +916,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		m.checkExternal()
 		return m, tick()
-	case animMsg:
-		return m, m.stepPanel()
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
@@ -902,6 +926,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
+	if m.showHelp {
+		m.showHelp = false
+		return nil
+	}
 	if m.confirm != nil {
 		c := m.confirm
 		m.confirm = nil
@@ -976,7 +1004,7 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 	case scrPath:
 		return m.keyPath(k)
 	case scrBoard:
-		if m.panel && !m.panelClosing {
+		if m.panel {
 			return m.keyDetail(k)
 		}
 		return m.keyBoard(k)
@@ -1062,6 +1090,8 @@ func (m *model) keyBoard(k tea.KeyMsg) tea.Cmd {
 	}
 	name := m.colName()
 	switch ks {
+	case "?":
+		m.showHelp = true
 	case "v", "g":
 		m.openSubjectPicker()
 	case "f2":
@@ -1188,10 +1218,31 @@ func (m *model) keyDetail(k tea.KeyMsg) tea.Cmd {
 	}
 	isGroup := m.detailGroup != nil
 	ks := normKey(k.String())
-	if m.panel && (ks == "e" || ks == "esc" || ks == "q" || ks == "backspace") {
-		return m.closePanel(true)
+	if m.panel {
+		switch ks {
+		case "e", "esc", "q", "backspace":
+			m.closePanel()
+			return nil
+		case "pgdown", "ctrl+d", " ":
+			m.scrollPanel(max(1, m.panelAvail/2))
+			return nil
+		case "pgup", "ctrl+u":
+			m.scrollPanel(-max(1, m.panelAvail/2))
+			return nil
+		case "down", "j":
+			if m.dField >= len(m.detailFields())-1 { // последнее поле – листаем дальше
+				m.scrollPanel(3)
+				return nil
+			}
+		}
 	}
 	switch ks {
+	case "?":
+		m.showHelp = true
+	case "o":
+		m.openSources(false)
+	case "f":
+		m.openSources(true)
 	case "esc", "q", "backspace":
 		m.scr = scrBoard
 		if !isGroup {
@@ -1355,6 +1406,10 @@ var settingsList = []setting{
 		set: func(c *Config, v string) { c.DoneDateField = v }},
 	{label: "Поле «обновлено» в корне файла", get: func(c *Config) string { return c.UpdatedField },
 		set: func(c *Config, v string) { c.UpdatedField = v }},
+	{label: "Адрес СДО (ссылка на курс предмета)", get: func(c *Config) string { return c.LmsURL },
+		set: func(c *Config, v string) { c.LmsURL = strings.TrimRight(v, "/") }},
+	{label: "Папка документов (файлы источников)", get: func(c *Config) string { return c.DocumentsDir },
+		set: func(c *Config, v string) { c.DocumentsDir = expandPath(v) }},
 	{label: "Сортировать по дедлайну", get: func(c *Config) string { return yesNo(c.SortByDeadline) },
 		toggle: func(c *Config) { c.SortByDeadline = !c.SortByDeadline }},
 }

@@ -23,6 +23,8 @@ type Config struct {
 	KindField      string   `json:"kind_field"`    // поле «задача / событие»
 	EventValue     string   `json:"event_value"`   // значение этого поля у событий
 	RecordFilter   string   `json:"record_filter"` // all | tasks | events
+	LmsURL         string   `json:"lms_url"`       // адрес СДО: ссылка на курс предмета
+	DocumentsDir   string   `json:"documents_dir"` // папка документов: файлы источников
 }
 
 func defaultConfig() Config {
@@ -40,8 +42,11 @@ func defaultConfig() Config {
 		KindField:      "kind",
 		EventValue:     "event",
 		RecordFilter:   "all",
+		LmsURL:         defaultLmsURL,
 	}
 }
+
+const defaultLmsURL = "https://online.mospolytech.ru"
 
 func defaultConfigPath() string {
 	if p := os.Getenv("UNITASK_CONFIG"); p != "" {
@@ -90,6 +95,16 @@ func setFilePath(cfgPath, file string) error {
 	return saveConfig(cfgPath, cfg)
 }
 
+// setDocsPath записывает в настройки папку документов, не трогая остальные поля.
+func setDocsPath(cfgPath, dir string) error {
+	cfg, _, err := loadConfig(cfgPath)
+	if err != nil {
+		return err
+	}
+	cfg.DocumentsDir = dir
+	return saveConfig(cfgPath, cfg)
+}
+
 // loadConfig возвращает настройки и признак того, что файл настроек уже был.
 func loadConfig(path string) (Config, bool, error) {
 	cfg := defaultConfig()
@@ -124,6 +139,9 @@ func loadConfig(path string) (Config, bool, error) {
 	}
 	if cfg.StatusField == "" {
 		cfg.StatusField = def.StatusField
+	}
+	if cfg.LmsURL == "" {
+		cfg.LmsURL = def.LmsURL
 	}
 	return cfg, true, nil
 }

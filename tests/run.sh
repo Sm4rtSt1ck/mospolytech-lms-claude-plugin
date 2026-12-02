@@ -154,7 +154,8 @@ echo "== session-start: progress_file, unitask settings, optional MCP reminders"
 WS3="$TMP/ws3"
 mkdir -p "$WS3"
 sed 's|^  progress_file: progress.json|  progress_file: study/tasks.json|' "$PLUGIN/profile.example.yaml" > "$WS3/profile.yaml"
-# Fake unitask: -get-file prints $FAKE_UNITASK_FILE, -set-file records its argument.
+# Fake unitask: -get-file prints $FAKE_UNITASK_FILE, -set-file records its argument; the same for
+# -get-docs ($FAKE_UNITASK_DOCS) and -set-docs. FAKE_UNITASK_OLD=1 – a version without -get-docs.
 UT_DATA="$TMP/utdata"
 mkdir -p "$UT_DATA/bin" "$UT_DATA/unitask"
 cp -p "$TMP/data/bin/"* "$UT_DATA/bin/"; cp "$TMP/data/bin/".*-version "$UT_DATA/bin/" 2>/dev/null
@@ -165,6 +166,8 @@ for exe in unitask unitask.exe; do
     echo 'case "$1" in'
     echo '  -get-file) printf "%s\n" "${FAKE_UNITASK_FILE:-}" ;;'
     echo "  -set-file) printf '%s\n' \"\$2\" > \"$UT_DATA/set-file\" ;;"
+    echo '  -get-docs) [[ -n "${FAKE_UNITASK_OLD:-}" ]] && exit 2; printf "%s\n" "${FAKE_UNITASK_DOCS:-}" ;;'
+    echo "  -set-docs) printf '%s\n' \"\$2\" > \"$UT_DATA/set-docs\" ;;"
     echo 'esac'
   } > "$UT_DATA/unitask/$exe"
   chmod +x "$UT_DATA/unitask/$exe"
@@ -185,6 +188,19 @@ mine="$TMP/mine.json"; command -v cygpath >/dev/null && mine="$(cygpath -w "$min
 out="$(run_ss env FAKE_UNITASK_FILE="$mine")"
 [[ ! -f "$UT_DATA/set-file" ]] && pass "user's own unitask file kept" || fail "user's own unitask file kept"
 [[ "$out" == *"unitask открывает другой файл"* ]] && pass "different unitask file noted" || fail "different unitask file noted" "$out"
+got="$(tr -d '\r' < "$UT_DATA/set-docs" 2>/dev/null)"
+want="$WS3/documents"; command -v cygpath >/dev/null && want="$(cygpath -w "$want")"
+[[ "$got" == "$want" ]] && pass "unitask -set-docs: documents folder" || fail "unitask -set-docs: documents folder" "got: $got"
+rm -f "$UT_DATA/set-docs"
+run_ss env FAKE_UNITASK_FILE="$mine" FAKE_UNITASK_DOCS="$TMP/gone-docs" >/dev/null
+[[ -f "$UT_DATA/set-docs" ]] && pass "unitask -set-docs when its folder is gone" || fail "unitask -set-docs when its folder is gone"
+rm -f "$UT_DATA/set-docs"
+mkdir -p "$TMP/my-docs"
+mydocs="$TMP/my-docs"; command -v cygpath >/dev/null && mydocs="$(cygpath -w "$mydocs")"
+run_ss env FAKE_UNITASK_FILE="$mine" FAKE_UNITASK_DOCS="$mydocs" >/dev/null
+[[ ! -f "$UT_DATA/set-docs" ]] && pass "user's own unitask documents folder kept" || fail "user's own unitask documents folder kept"
+out="$(run_ss env FAKE_UNITASK_FILE="$mine" FAKE_UNITASK_OLD=1)"
+[[ ! -f "$UT_DATA/set-docs" && "$out" != *"папку документов"* ]] && pass "old unitask without -get-docs skipped quietly" || fail "old unitask without -get-docs skipped quietly" "$out"
 
 FAKEHOME="$TMP/home"
 mkdir -p "$FAKEHOME"

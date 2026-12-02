@@ -111,7 +111,7 @@ func (m *model) switchSemester(s string) {
 		return
 	}
 	m.viewSem, m.groupFilter = s, ""
-	m.closePanel(false)
+	m.closePanel()
 	m.rebuild()
 	m.col = 0
 	m.clampSel()
