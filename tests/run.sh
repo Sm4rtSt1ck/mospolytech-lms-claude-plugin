@@ -204,6 +204,11 @@ rm "$LKS/patch/sitecustomize.py"
 out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg")"
 [[ "$out" == *"lk restart"* ]] && pass "outdated portal server files: lk restart reminder" || fail "outdated portal server files: lk restart reminder" "$out"
 
+out="$(run_ss env HOME="$FAKEHOME")"
+[[ "$out" == *"перед выполнением работы: показывать"* ]] && pass "notes shown by default" || fail "notes shown by default" "$out"
+out="$(run_ss env HOME="$FAKEHOME" CLAUDE_PLUGIN_OPTION_SHOW_NOTES=false)"
+[[ "$out" == *"перед выполнением работы: не показывать"* ]] && pass "notes hidden by the setting" || fail "notes hidden by the setting" "$out"
+
 echo "== install.sh: tools fail independently"
 IN_DATA="$TMP/indata"
 mkdir -p "$IN_DATA/bin" "$TMP/nocurl"
