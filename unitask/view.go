@@ -369,6 +369,12 @@ func inKeys(k string, keys []string) bool {
 func (m *model) fmtField(k string, v *Node, status string, width int) string {
 	plain := lipgloss.NewStyle().Width(width)
 	lk := strings.ToLower(k)
+	if inKeys(k, noteKeys) && v.Kind == KArray {
+		return m.fmtNotes(v, width)
+	}
+	if lk == "read_until" && v.Kind == KObject {
+		return m.fmtReadUntil(v)
+	}
 	isDateKey := strings.HasSuffix(lk, "_at") || strings.HasSuffix(lk, "date") || lk == "created" ||
 		lk == "updated" || k == m.cfg.DoneDateField
 	if k == m.cfg.KindField && v.Kind == KString {
@@ -537,6 +543,10 @@ func (m *model) editBoxView(w int) string {
 		return ""
 	}
 	title := m.st.bold.Render("Изменить «"+m.editKey+"»") + m.st.dim.Render(" ("+kindName(m.editKind)+")")
+	if m.editNotes {
+		title = m.st.bold.Render("Заметки «"+m.editKey+"»") +
+			m.st.dim.Render(" – по заметке на строку: текст [источник, ГГГГ-ММ-ДД]")
+	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(m.theme.Accent).
 		Padding(0, 1).Width(w - 2).Render(title + "\n" + m.editor.View())
 }

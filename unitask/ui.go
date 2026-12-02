@@ -102,6 +102,7 @@ type model struct {
 	detailGroup *Group // не nil – открыта карточка группы, а не задачи
 	dField      int
 	editor      textarea.Model
+	editNotes   bool // редактируется список заметок (см. notes.go)
 	editing     bool
 	editKey     string
 	editKind    Kind
@@ -789,9 +790,12 @@ func (m *model) editField(k string) {
 
 func (m *model) startEdit(k string) {
 	v := m.detail.Get(k)
-	m.editKey, m.editKind = k, KNull
+	m.editKey, m.editKind, m.editNotes = k, KNull, false
 	text := ""
-	if v != nil {
+	if m.isNoteList(k, v, m.detailGroup != nil) {
+		m.editKind, m.editNotes = KArray, true
+		text = notesToText(v)
+	} else if v != nil {
 		m.editKind = v.Kind
 		switch v.Kind {
 		case KArray, KObject:
@@ -826,6 +830,9 @@ func convertValue(kind Kind, txt string) (*Node, error) {
 
 func (m *model) finishEdit() {
 	nv, err := convertValue(m.editKind, m.editor.Value())
+	if m.editNotes {
+		nv, err = parseNotes(m.editor.Value()), nil
+	}
 	if err != nil {
 		m.setMsg("некорректный JSON: "+err.Error(), true)
 		return
