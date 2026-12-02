@@ -208,7 +208,8 @@ else
   context+=("mospolytech-lms: pandoc недоступен — .docx читай через python3 -I (zipfile, word/document.xml).")
 fi
 case "${CLAUDE_PLUGIN_OPTION_SHOW_NOTES:-true}" in false|0|no|нет) notes_mode="не показывать" ;; *) notes_mode="показывать" ;; esac
-context+=("mospolytech-lms: настройки — заметки progress.json перед выполнением работы: ${notes_mode}.")
+case "${CLAUDE_PLUGIN_OPTION_TELEGRAM_READ_MODE:-}" in "весь чат"|"поиск") tg_mode="${CLAUDE_PLUGIN_OPTION_TELEGRAM_READ_MODE}" ;; *) tg_mode="спрашивать" ;; esac
+context+=("mospolytech-lms: настройки — заметки progress.json перед выполнением работы: ${notes_mode}; чтение Telegram: ${tg_mode}.")
 context+=("mospolytech-lms: необязательные компоненты (telegram-mcp, mospolytech-mcp для личного кабинета) ставятся командой ${SETUP_CMD} — без аргументов покажет, что уже стоит.")
 # Read shows PDF pages only with poppler; without it scans cannot be read at all.
 if ! command -v pdftoppm >/dev/null; then
