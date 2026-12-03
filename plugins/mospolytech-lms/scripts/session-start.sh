@@ -222,7 +222,8 @@ else
 fi
 case "${CLAUDE_PLUGIN_OPTION_SHOW_NOTES:-true}" in false|0|no|нет) notes_mode="не показывать" ;; *) notes_mode="показывать" ;; esac
 case "${CLAUDE_PLUGIN_OPTION_TELEGRAM_READ_MODE:-}" in "весь чат"|"поиск") tg_mode="${CLAUDE_PLUGIN_OPTION_TELEGRAM_READ_MODE}" ;; *) tg_mode="спрашивать" ;; esac
-context+=("mospolytech-lms: настройки — заметки progress.json перед выполнением работы: ${notes_mode}; чтение Telegram: ${tg_mode}.")
+case "${CLAUDE_PLUGIN_OPTION_LMS_READ_MODE:-}" in "задания"|"задания и объявления"|"не читать") lms_mode="${CLAUDE_PLUGIN_OPTION_LMS_READ_MODE}" ;; *) lms_mode="спрашивать" ;; esac
+context+=("mospolytech-lms: настройки — заметки progress.json перед выполнением работы: ${notes_mode}; чтение Telegram: ${tg_mode}; чтение СДО: ${lms_mode}.")
 context+=("mospolytech-lms: необязательные компоненты (telegram-mcp, mospolytech-mcp для личного кабинета) ставятся командой ${SETUP_CMD} — без аргументов покажет, что уже стоит.")
 # Read shows PDF pages only with poppler; without it scans cannot be read at all.
 if ! command -v pdftoppm >/dev/null; then
