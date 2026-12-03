@@ -238,7 +238,8 @@ func (m *model) openTarget(target string, isFile bool) {
 	m.setMsg("открываю: "+target, false)
 }
 
-// openSources – клавиши o (ссылка) и f (файл) в карточке задачи и окне предмета.
+// openSources – клавиши o (ссылка; цитата копируется) и f (файл) в карточке
+// задачи и окне предмета.
 func (m *model) openSources(files bool) {
 	srcs := m.cardSources()
 	resolve := m.resolverFor(m.cardGroup())
@@ -270,7 +271,8 @@ func (m *model) openSources(files bool) {
 			return
 		}
 		if !isURL(s.Ref) {
-			m.setMsg("нет ссылки: "+quoteRef(s.Ref), true)
+			// у цитаты ссылки нет – копируем её, чтобы найти сообщение поиском
+			m.copyRef(s)
 			return
 		}
 		m.openTarget(strings.TrimSpace(s.Ref), false)
@@ -290,12 +292,53 @@ func (m *model) openSources(files bool) {
 		if files {
 			hint = s.File
 		} else if !isURL(hint) {
-			hint = "нет ссылки"
+			hint = "цитата – скопировать"
 		}
 		p.hints = append(p.hints, hint)
 	}
 	p.onPick = func(i int) { open(pick[i]) }
 	m.picker = p
+}
+
+// copySources – клавиша y: ссылка или цитата источника в буфер обмена.
+func (m *model) copySources() {
+	var pick []Source
+	for _, s := range m.cardSources() {
+		if strings.TrimSpace(s.Ref) != "" {
+			pick = append(pick, s)
+		}
+	}
+	switch len(pick) {
+	case 0:
+		m.setMsg("у источников нет ни ссылок, ни цитат", true)
+		return
+	case 1:
+		m.copyRef(pick[0])
+		return
+	}
+	p := &picker{title: "Скопировать", help: "↑↓ выбор · enter скопировать · esc отмена"}
+	for _, s := range pick {
+		p.items = append(p.items, sourcePickLabel(s))
+		p.hints = append(p.hints, s.Ref)
+	}
+	p.onPick = func(i int) { m.copyRef(pick[i]) }
+	m.picker = p
+}
+
+// copyRef кладёт ссылку или цитату источника в буфер обмена.
+func (m *model) copyRef(s Source) {
+	ref := strings.TrimSpace(s.Ref)
+	if isURL(ref) {
+		copyToClipboard(ref)
+		m.setMsg("ссылка скопирована в буфер обмена", false)
+		return
+	}
+	copyToClipboard(bareQuote(ref))
+	where := ""
+	if s.Chat != "" {
+		where = " – найдите её поиском в «" + s.Chat + "»"
+	}
+	m.setMsg("цитата скопирована в буфер обмена"+where, false)
 }
 
 // cardGroup – предмет открытой карточки задачи или окна предмета.

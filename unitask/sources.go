@@ -171,7 +171,9 @@ func (m *model) sourceHead(s Source, width int) []string {
 		r = osc8(ref, lipgloss.NewStyle().Foreground(m.theme.Info).Underline(true).
 			Render(ansi.Truncate(ref, max(4, avail), "…")))
 	} else {
-		r = m.st.dim.Italic(true).Render(ansi.Truncate(quoteRef(ref), max(4, avail), "…»"))
+		// цитату можно скопировать (y, o): подсвечена, но не подчёркнута, как ссылка
+		r = lipgloss.NewStyle().Foreground(m.theme.Info).Italic(true).
+			Render(ansi.Truncate(quoteRef(ref), max(4, avail), "…»"))
 	}
 	return append(lines, head+r)
 }

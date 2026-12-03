@@ -125,9 +125,17 @@ func TestOpenKeys(t *testing.T) {
 	if len(calls) != 1 || calls[0][len(calls[0])-1] != "https://online.mospolytech.ru/mod/assign/view.php?id=5001" {
 		t.Fatalf("calls: %v", calls)
 	}
+	var copied []string
+	oldCopy := copyToClipboard
+	copyToClipboard = func(s string) { copied = append(copied, s) }
+	defer func() { copyToClipboard = oldCopy }()
 	press(m, "o", "down", "enter")
-	if len(calls) != 1 || !strings.Contains(m.msg, "нет ссылки") {
-		t.Errorf("цитату открыть нельзя: %q", m.msg)
+	if len(calls) != 1 || len(copied) != 1 || strings.ContainsAny(copied[0], "«»") || !strings.Contains(m.msg, "цитата скопирована") {
+		t.Errorf("цитата копируется, а не открывается: %q %q", copied, m.msg)
+	}
+	press(m, "y", "enter") // y – выбор из двух, первая – ссылка
+	if len(copied) != 2 || copied[1] != "https://online.mospolytech.ru/mod/assign/view.php?id=5001" || len(calls) != 1 {
+		t.Errorf("y копирует ссылку, не открывая: %q %v", copied, calls)
 	}
 	press(m, "f") // один файл – сразу
 	want := filepath.Join(docs, "web — Веб-разработка", "lab-2 — REST API", "materials", "2. REST API.pdf")

@@ -1243,6 +1243,8 @@ func (m *model) keyDetail(k tea.KeyMsg) tea.Cmd {
 		m.openSources(false)
 	case "f":
 		m.openSources(true)
+	case "y":
+		m.copySources()
 	case "esc", "q", "backspace":
 		m.scr = scrBoard
 		if !isGroup {
