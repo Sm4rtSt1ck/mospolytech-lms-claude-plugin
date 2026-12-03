@@ -24,6 +24,13 @@ func TestParseSourceLines(t *testing.T) {
 		// метка по адресу, если её нет
 		{"https://online.mospolytech.ru/course/view.php?id=1001 курс",
 			Source{Source: "lms", Ref: "https://online.mospolytech.ru/course/view.php?id=1001", Description: "курс"}},
+		// результат работы: ссылки нет, только файл
+		{"— отчёт [result | | 2026-12-03 | lab-2 — REST API/Отчёт.pdf]",
+			Source{Source: "result", Timestamp: "2026-12-03", Description: "отчёт", File: "lab-2 — REST API/Отчёт.pdf"}},
+		{"— отчёт [ | | | lab-2 — REST API/Отчёт.pdf]",
+			Source{Source: "result", Description: "отчёт", File: "lab-2 — REST API/Отчёт.pdf"}},
+		{"https://online.mospolytech.ru/mod/assign/view.php?id=5001 отправлено в СДО [result | веб | 2026-12-03 | lab-2 — REST API/Отчёт.pdf]",
+			Source{Source: "result", Chat: "веб", Ref: "https://online.mospolytech.ru/mod/assign/view.php?id=5001", Timestamp: "2026-12-03", Description: "отправлено в СДО", File: "lab-2 — REST API/Отчёт.pdf"}},
 	}
 	for _, c := range cases {
 		got, err := parseSourceLine(c.line)
@@ -38,12 +45,19 @@ func TestParseSourceLines(t *testing.T) {
 	if _, err := parseSourceLine("«цитата» без метки"); err == nil {
 		t.Error("без метки и не по адресу – ошибка")
 	}
+	if _, err := parseSourceLine("— отчёт [tg]"); err == nil {
+		t.Error("без ссылки можно только результат с файлом")
+	}
+	if _, err := parseSourceLine("— отчёт [result]"); err == nil {
+		t.Error("результат без ссылки – только с файлом")
+	}
 }
 
 func TestSourcesRoundTrip(t *testing.T) {
 	src := `[{"source":"tg","chat":"123-456, 123-457","ref":"https://t.me/c/1/2","timestamp":"2026-10-14-12-30","description":"перенос, срочно","extra":1},` +
 		`{"source":"lk","chat":"Иванов И. И.","ref":"сдать до пятницы, обязательно","description":"срок [устно]","file":"materials/x | y.pdf"},` +
-		`{"source":"lms","ref":"https://online.mospolytech.ru/course/view.php?id=1","description":""}]`
+		`{"source":"lms","ref":"https://online.mospolytech.ru/course/view.php?id=1","description":""},` +
+		`{"source":"result","ref":"","timestamp":"2026-12-03","description":"отчёт и исходник","file":"lab-2 — REST API/Отчёт.pdf"}]`
 	v, err := Parse([]byte(src))
 	if err != nil {
 		t.Fatal(err)

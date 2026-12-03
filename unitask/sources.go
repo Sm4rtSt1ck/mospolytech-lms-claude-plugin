@@ -1,6 +1,6 @@
 package main
 
-// Источники: объекты {"source": "tg|lms|lk", "chat": …, "ref": …,
+// Источники: объекты {"source": "tg|lms|lk|result", "chat": …, "ref": …,
 // "timestamp": "ГГГГ-ММ-ДД-чч-мм", "description": …, "file": …} в поле
 // sources записи и предмета; те же поля (без description, с text) – у
 // заметок предмета (см. notes.go).
@@ -73,6 +73,8 @@ func (m *model) sourceLabel(s string) string {
 		return lipgloss.NewStyle().Foreground(m.theme.Done).Bold(true).Render("СДО")
 	case "lk":
 		return lipgloss.NewStyle().Foreground(m.theme.Progress).Bold(true).Render("ЛК")
+	case "result":
+		return lipgloss.NewStyle().Foreground(m.theme.Info).Bold(true).Render("ИТОГ")
 	case "":
 		return m.st.dim.Render("?")
 	}
@@ -87,6 +89,8 @@ func plainLabel(s string) string {
 		return "СДО"
 	case "lk":
 		return "ЛК"
+	case "result":
+		return "ИТОГ"
 	case "":
 		return "?"
 	}
@@ -348,7 +352,9 @@ func guessSource(ref string) string {
 func sourceLine(it *Node) string {
 	s := sourceOf(it)
 	ref := strings.TrimSpace(s.Ref)
-	if ref != "" && !isURL(ref) {
+	if ref == "" {
+		ref = noRef // keeps the description from being read back as the ref
+	} else if !isURL(ref) {
 		ref = "«" + bareQuote(ref) + "»"
 	}
 	line := strings.TrimSpace(strings.ReplaceAll(ref+" "+s.Description, "\n", " "))
@@ -406,20 +412,30 @@ func newSourceNode(s Source, note bool) *Node {
 	return n
 }
 
+// noRef – место ref в строке редактора у источника без ссылки (результат работы).
+const noRef = "—"
+
 // parseSourceLine – строка редактора → источник.
 func parseSourceLine(line string) (Source, error) {
 	head, parts, _ := splitTail(line)
 	ref, desc := splitRef(head)
 	s := Source{Ref: ref, Description: desc, Source: strings.ToLower(part(parts, 0)), Chat: part(parts, 1),
 		Timestamp: part(parts, 2), File: part(parts, 3)}
+	if s.Ref == noRef {
+		s.Ref = ""
+	}
 	if s.Source == "" {
 		s.Source = guessSource(s.Ref)
 	}
-	if s.Ref == "" {
+	if s.Source == "" && s.Ref == "" && s.File != "" {
+		s.Source = "result"
+	}
+	// a result (the finished work's file) needs no link
+	if s.Ref == "" && !(s.Source == "result" && s.File != "") {
 		return s, fmt.Errorf("нет ссылки или цитаты: %q", line)
 	}
 	if s.Source == "" {
-		return s, fmt.Errorf("укажите источник (tg, lms или lk) в скобках: %q", line)
+		return s, fmt.Errorf("укажите источник (tg, lms, lk или result) в скобках: %q", line)
 	}
 	return s, nil
 }
