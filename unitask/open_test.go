@@ -90,9 +90,9 @@ func TestFindKeyDir(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(docs, "physics — файл, не папка"), nil, 0o644)
 	cases := map[string]string{
-		"web":   "web — Веб-разработка", // не webdev
-		"testing":  "testing",
-		"4321": "4321 — История",
+		"web":     "web — Веб-разработка", // не webdev
+		"testing": "testing",
+		"4321":    "4321 — История",
 	}
 	for key, want := range cases {
 		got, err := findKeyDir(docs, key)
