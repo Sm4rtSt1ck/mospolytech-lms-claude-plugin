@@ -115,7 +115,32 @@ func osc8(target, text string) string {
 
 // quoteRef – цитата для показа: «пару переносят на 14:30…».
 func quoteRef(ref string) string {
-	return "«" + strings.TrimSuffix(strings.TrimSpace(ref), "…") + "…»"
+	return "«" + strings.TrimSuffix(bareQuote(ref), "…") + "…»"
+}
+
+// quotePairs – кавычки, которыми цитату в ref иногда обрамляют при записи.
+var quotePairs = [][2]string{{"«", "»"}, {"\"", "\""}, {"“", "”"}, {"„", "“"}, {"'", "'"}}
+
+// bareQuote – цитата без внешних кавычек: ref пишется без них, но если они
+// есть («…» или "…"), кавычки не удваиваются.
+func bareQuote(ref string) string {
+	ref = strings.TrimSpace(ref)
+	for changed := true; changed; {
+		changed = false
+		for _, q := range quotePairs {
+			inner := strings.TrimSuffix(ref, "…")
+			if len(inner) <= len(q[0])+len(q[1]) || !strings.HasPrefix(inner, q[0]) || !strings.HasSuffix(inner, q[1]) {
+				continue
+			}
+			body := inner[len(q[0]) : len(inner)-len(q[1])]
+			// «начало» и «конец» – не одна цитата в кавычках
+			if q[0] != q[1] && (strings.Contains(body, q[1]) && !strings.HasPrefix(body, q[0])) {
+				continue
+			}
+			ref, changed = strings.TrimSpace(body), true
+		}
+	}
+	return ref
 }
 
 // sourceHead – первая строка источника шириной не больше width: метка, дата,
@@ -322,7 +347,7 @@ func sourceLine(it *Node) string {
 	s := sourceOf(it)
 	ref := strings.TrimSpace(s.Ref)
 	if ref != "" && !isURL(ref) {
-		ref = "«" + ref + "»"
+		ref = "«" + bareQuote(ref) + "»"
 	}
 	line := strings.TrimSpace(strings.ReplaceAll(ref+" "+s.Description, "\n", " "))
 	if tail := joinTail(s.Source, s.Chat, s.Timestamp, s.File); tail != "" {

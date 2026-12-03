@@ -154,3 +154,23 @@ func TestOSC8Width(t *testing.T) {
 		}
 	}
 }
+
+func TestBareQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"В СДО 6 лаб":        "В СДО 6 лаб",
+		"«В СДО 6 лаб»":      "В СДО 6 лаб",
+		" «В СДО 6 лаб…» ":   "В СДО 6 лаб…",
+		"\"пара в 14:30\"":   "пара в 14:30",
+		"„цитата“":           "цитата",
+		"««двойные»»":        "двойные",
+		"«начало» и «конец»": "«начало» и «конец»",
+		"«»":                 "«»",
+	} {
+		if got := bareQuote(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	if got := quoteRef("«В СДО 6 лаб За раз 3 можно сдать»"); got != "«В СДО 6 лаб За раз 3 можно сдать…»" {
+		t.Errorf("quoteRef: %q", got)
+	}
+}
