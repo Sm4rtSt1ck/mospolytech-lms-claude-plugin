@@ -234,10 +234,12 @@ out="$(run_ss env HOME="$TMP/nohome" CLAUDE_PLUGIN_OPTION_CONNECT_TELEGRAM=false
 LKS="$TMP/xdg/mospolytech-lms/lk-mcp"; mkdir -p "$LKS/patch"
 cp "$PLUGIN/templates/lk-mcp/docker-compose.yaml" "$PLUGIN/templates/lk-mcp/docker-compose.host.yaml" "$LKS/"
 cp "$PLUGIN/templates/lk-mcp/patch/sitecustomize.py" "$LKS/patch/"
-out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg")"
+# Windows keeps the portal server under %LOCALAPPDATA%, elsewhere under XDG_DATA_HOME
+lad="$TMP/xdg"; command -v cygpath >/dev/null && lad="$(cygpath -w "$lad")"
+out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg" LOCALAPPDATA="$lad")"
 [[ "$out" == *"lk restart"* ]] && fail "portal server files up to date: no reminder" "$out" || pass "portal server files up to date: no reminder"
 rm "$LKS/patch/sitecustomize.py"
-out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg")"
+out="$(run_ss env HOME="$FAKEHOME" XDG_DATA_HOME="$TMP/xdg" LOCALAPPDATA="$lad")"
 [[ "$out" == *"lk restart"* ]] && pass "outdated portal server files: lk restart reminder" || fail "outdated portal server files: lk restart reminder" "$out"
 
 out="$(run_ss env HOME="$FAKEHOME")"
@@ -320,9 +322,12 @@ SD="$TMP/sdata"; SW="$TMP/sws"; mkdir -p "$SD/bin" "$SW"
 printf 'LMS_WORKSPACE=%s\nLMS_FONT_PATHS=\nLMS_PROGRESS_FILE=%s\n' "$SW" "$SW/progress.json" > "$SD/env"
 touch "$SW/profile.yaml" "$SW/progress.json"
 out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR= bash "$SCRIPTS/setup.sh" status 2>&1 </dev/null)"
-[[ "$out" == *"Настройки"* && "$out" == *"$SW/profile.yaml"* && "$out" == *"config "*"нет файла"* ]] && pass "status lists settings files" || fail "status lists settings files" "$out"
+# setup.sh prints native paths (C:\…\profile.yaml on Windows)
+want="$SW/profile.yaml"; command -v cygpath >/dev/null && want="$(cygpath -w "$want")"
+[[ "$out" == *"Настройки"* && "$out" == *"$want"* && "$out" == *"config "*"нет файла"* ]] && pass "status lists settings files" || fail "status lists settings files" "$out"
 out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR= VISUAL= EDITOR= bash "$SCRIPTS/setup.sh" edit config 2>&1 </dev/null)"
-[[ -f "$SW/config.yaml" && "$out" == *"$SW/config.yaml"* ]] && pass "edit config creates the file and prints its path" || fail "edit config creates the file and prints its path" "$out"
+want="$SW/config.yaml"; command -v cygpath >/dev/null && want="$(cygpath -w "$want")"
+[[ -f "$SW/config.yaml" && "$out" == *"$want"* ]] && pass "edit config creates the file and prints its path" || fail "edit config creates the file and prints its path" "$out"
 out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" bash "$SCRIPTS/setup.sh" edit nonsense 2>&1 </dev/null)"; code=$?
 [[ $code != 0 && "$out" == *"неизвестный файл настроек"* ]] && pass "edit rejects unknown names" || fail "edit rejects unknown names" "$out"
 out="$(HOME="$TMP/shome" PATH=/usr/bin:/bin CLAUDE_PLUGIN_DATA="$SD" bash "$SCRIPTS/setup.sh" lk relogin 2>&1 </dev/null)"; code=$?

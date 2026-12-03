@@ -28,7 +28,7 @@ user_cmd() {
 }
 LOGIN_CMD="$(user_cmd login)"
 SETUP_CMD="$(user_cmd setup)"
-native_path() { if is_windows && command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+native_path() { if [[ -n "$1" ]] && is_windows && command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 EXE=""; is_windows && EXE=".exe"
 
 # ---------- Binaries ----------

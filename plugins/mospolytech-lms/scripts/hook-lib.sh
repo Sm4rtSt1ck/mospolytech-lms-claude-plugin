@@ -30,7 +30,7 @@ decide() {
 }
 
 is_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
-to_unix() { if is_windows && command -v cygpath >/dev/null; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+to_unix() { if [[ -n "$1" ]] && is_windows && command -v cygpath >/dev/null; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
 
 # Absolute physical path of an existing directory, or empty.
 real_dir() { (cd "$1" 2>/dev/null && pwd -P); }
