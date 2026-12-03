@@ -26,9 +26,16 @@ func TestOpenCommand(t *testing.T) {
 		name string
 		args []string
 	}{
-		{platform{goos: "linux", lookPath: has()}, "xdg-open", []string{u}},
-		{platform{goos: "linux", wsl: true, lookPath: has("wslview")}, "wslview", []string{u}},
-		{platform{goos: "linux", wsl: true, lookPath: has()}, "explorer.exe", []string{u}},
+		{platform{goos: "linux", lookPath: has("xdg-open")}, "xdg-open", []string{u}},
+		{platform{goos: "linux", lookPath: has()}, "", nil},
+		{platform{goos: "linux", wsl: true, lookPath: has("wslview", "explorer.exe")}, "wslview", []string{u}},
+		{platform{goos: "linux", wsl: true, lookPath: has("explorer.exe")}, "explorer.exe", []string{u}},
+		// appendWindowsPath=false: explorer.exe по полному пути
+		{platform{goos: "linux", wsl: true, lookPath: has(), winRoot: "/mnt/", exists: func(p string) bool { return p == "/mnt/c/Windows/explorer.exe" }},
+			"/mnt/c/Windows/explorer.exe", []string{u}},
+		{platform{goos: "linux", wsl: true, lookPath: has(), winRoot: "/mnt/", exists: func(string) bool { return false }}, "", nil},
+		// interop выключен: ни wslview, ни explorer.exe не запустятся
+		{platform{goos: "linux", wsl: true, noInterop: true, lookPath: has("wslview", "explorer.exe", "xdg-open")}, "", nil},
 		{platform{goos: "darwin"}, "open", []string{u}},
 		{platform{goos: "windows"}, "rundll32", []string{"url.dll,FileProtocolHandler", u}},
 	}
@@ -37,6 +44,42 @@ func TestOpenCommand(t *testing.T) {
 		if name != c.name || !reflect.DeepEqual(args, c.args) {
 			t.Errorf("%+v: %s %v, want %s %v", c.p.goos, name, args, c.name, c.args)
 		}
+	}
+}
+
+func TestParseWslConf(t *testing.T) {
+	conf := "[user]\ndefault=student\n\n[interop]\nenabled=false # comment\nappendWindowsPath = false\n\n[automount]\nroot = /win\n"
+	if no, root := parseWslConf(conf); !no || root != "/win/" {
+		t.Errorf("got %v %q", no, root)
+	}
+	if no, root := parseWslConf("[interop]\nenabled = true\n[user]\nenabled=false\n"); no || root != "/mnt/" {
+		t.Errorf("enabled вне [interop] не считается: %v %q", no, root)
+	}
+}
+
+func TestOpenFallbackToClipboard(t *testing.T) {
+	m := testModel(t)
+	var got string
+	oldCopy, oldStart := copyToClipboard, startDetached
+	oldPlat := currentPlatform
+	copyToClipboard = func(s string) { got = s }
+	startDetached = func(string, ...string) error { return errors.New("exec: not found") }
+	defer func() { copyToClipboard, startDetached, currentPlatform = oldCopy, oldStart, oldPlat }()
+	// команда не запустилась
+	currentPlatform = func() platform {
+		return platform{goos: "linux", lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil }}
+	}
+	m.openTarget("https://t.me/c/1/2", false)
+	if got != "https://t.me/c/1/2" || !strings.Contains(m.msg, "буфер") {
+		t.Errorf("clipboard %q, msg %q", got, m.msg)
+	}
+	// WSL без interop: даже не пытаться
+	got = ""
+	startDetached = func(string, ...string) error { t.Error("запуска быть не должно"); return nil }
+	currentPlatform = func() platform { return platform{goos: "linux", wsl: true, noInterop: true} }
+	m.openTarget("https://t.me/c/1/3", false)
+	if got != "https://t.me/c/1/3" || !strings.Contains(m.msg, "interop") {
+		t.Errorf("clipboard %q, msg %q", got, m.msg)
 	}
 }
 

@@ -110,6 +110,11 @@ func TestOpenKeys(t *testing.T) {
 	oldWin := winPath
 	winPath = func(p string) string { return p }
 	defer func() { winPath = oldWin }()
+	oldPlat := currentPlatform
+	currentPlatform = func() platform {
+		return platform{goos: "linux", lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil }}
+	}
+	defer func() { currentPlatform = oldPlat }()
 
 	m.openDetail(m.tasks[0].Node)
 	press(m, "o")

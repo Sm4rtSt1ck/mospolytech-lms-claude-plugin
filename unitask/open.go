@@ -4,6 +4,7 @@ package main
 // и поиск папки предмета в папке документов.
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -89,13 +90,17 @@ func (m *model) lmsCourseURL(id *Node) string {
 
 // platform – то, от чего зависит команда открытия.
 type platform struct {
-	goos     string
-	wsl      bool
-	lookPath func(string) (string, error)
+	goos      string
+	wsl       bool
+	noInterop bool   // WSL: запуск программ Windows выключен ([interop] enabled=false)
+	winRoot   string // WSL: куда смонтированы диски Windows ("/mnt/")
+	lookPath  func(string) (string, error)
+	exists    func(string) bool
 }
 
-func currentPlatform() platform {
-	p := platform{goos: runtime.GOOS, lookPath: exec.LookPath}
+var currentPlatform = func() platform {
+	p := platform{goos: runtime.GOOS, lookPath: exec.LookPath, winRoot: "/mnt/",
+		exists: func(path string) bool { _, err := os.Stat(path); return err == nil }}
 	if p.goos == "linux" {
 		if os.Getenv("WSL_DISTRO_NAME") != "" {
 			p.wsl = true
@@ -103,24 +108,78 @@ func currentPlatform() platform {
 			p.wsl = true
 		}
 	}
+	if p.wsl {
+		if b, err := os.ReadFile("/etc/wsl.conf"); err == nil {
+			p.noInterop, p.winRoot = parseWslConf(string(b))
+		}
+	}
 	return p
 }
 
+// parseWslConf – из /etc/wsl.conf: выключен ли запуск программ Windows и
+// корень дисков Windows.
+func parseWslConf(conf string) (noInterop bool, winRoot string) {
+	winRoot = "/mnt/"
+	section := ""
+	for _, line := range strings.Split(conf, "\n") {
+		line = strings.TrimSpace(line)
+		if i := strings.IndexAny(line, "#;"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k, v = strings.ToLower(strings.TrimSpace(k)), strings.Trim(strings.TrimSpace(v), `"'`)
+		switch {
+		case section == "interop" && k == "enabled":
+			noInterop = strings.EqualFold(v, "false")
+		case section == "automount" && k == "root" && v != "":
+			winRoot = strings.TrimRight(v, "/") + "/"
+		}
+	}
+	return noInterop, winRoot
+}
+
 // openCommand – чем открыть target (адрес или уже подготовленный путь).
+// Пустое имя – открыть нечем (тогда ссылка копируется в буфер обмена).
 func openCommand(p platform, target string) (string, []string) {
+	has := func(name string) bool {
+		if p.lookPath == nil {
+			return false
+		}
+		_, err := p.lookPath(name)
+		return err == nil
+	}
 	switch {
 	case p.wsl:
-		if p.lookPath != nil {
-			if _, err := p.lookPath("wslview"); err == nil {
-				return "wslview", []string{target}
-			}
+		if p.noInterop {
+			// программы Windows не запустить, браузер Linux в WSL обычно не настроен
+			return "", nil
 		}
-		return "explorer.exe", []string{target}
+		if has("wslview") {
+			return "wslview", []string{target}
+		}
+		if has("explorer.exe") {
+			return "explorer.exe", []string{target}
+		}
+		// appendWindowsPath=false: Windows в PATH нет, но запустить его можно
+		if exe := p.winRoot + "c/Windows/explorer.exe"; p.exists != nil && p.exists(exe) {
+			return exe, []string{target}
+		}
+		return "", nil
 	case p.goos == "darwin":
 		return "open", []string{target}
 	case p.goos == "windows":
 		// без cmd: «&» в адресе не ломается
 		return "rundll32", []string{"url.dll,FileProtocolHandler", target}
+	}
+	if !has("xdg-open") {
+		return "", nil
 	}
 	return "xdg-open", []string{target}
 }
@@ -137,6 +196,12 @@ var startDetached = func(name string, args ...string) error {
 	return nil
 }
 
+// copyToClipboard кладёт текст в буфер обмена через терминал (OSC 52): так
+// работает и в WSL без запуска программ Windows, и по SSH.
+var copyToClipboard = func(text string) {
+	_, _ = os.Stdout.WriteString("\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(text)) + "\a")
+}
+
 // winPath – путь файла для Windows-программ из WSL.
 var winPath = func(path string) string {
 	out, err := exec.Command("wslpath", "-w", path).Output()
@@ -151,9 +216,23 @@ func (m *model) openTarget(target string, isFile bool) {
 	if isFile && p.wsl {
 		target = winPath(target)
 	}
+	copied := "ссылка скопирована в буфер обмена"
+	if isFile {
+		copied = "путь скопирован в буфер обмена"
+	}
 	name, args := openCommand(p, target)
+	if name == "" {
+		copyToClipboard(target)
+		why := "нечем открыть"
+		if p.noInterop {
+			why = "запуск программ Windows из WSL выключен ([interop] в /etc/wsl.conf)"
+		}
+		m.setMsg(why+": "+copied+", по ссылке в карточке можно кликнуть", true)
+		return
+	}
 	if err := startDetached(name, args...); err != nil {
-		m.setMsg("не удалось открыть: "+err.Error(), true)
+		copyToClipboard(target)
+		m.setMsg("не удалось открыть ("+err.Error()+"): "+copied, true)
 		return
 	}
 	m.setMsg("открываю: "+target, false)
