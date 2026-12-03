@@ -296,6 +296,13 @@ case "$(uname -s)" in
     rm "$UH/.local/bin/unitask"; printf 'mine\n' > "$UH/.local/bin/unitask"
     out="$(HOME="$UH" PATH="$UH/.local/bin:/usr/bin:/bin" bash "$SCRIPTS/user-path.sh" "$UH/prog")"
     [[ "$(cat "$UH/.local/bin/unitask")" == mine && "$out" == *path-skipped* ]] && pass "foreign file not replaced" || fail "foreign file not replaced" "$out"
+    rm "$UH/.local/bin/unitask"; ln -s "$UH/prog/unitask" "$UH/.local/bin/unitask"
+    IL="$UH/data/mospolytech-lms-inline/unitask"; mkdir -p "$IL"; cp "$UH/prog/unitask" "$IL/unitask"
+    out="$(HOME="$UH" PATH="$UH/.local/bin:/usr/bin:/bin" bash "$SCRIPTS/user-path.sh" "$IL")"
+    [[ "$(readlink "$UH/.local/bin/unitask")" == "$UH/prog/unitask" && -z "$out" ]] && pass "--plugin-dir run keeps the installed link" || fail "--plugin-dir run keeps the installed link" "$out"
+    mv "$UH/prog" "$UH/prog.gone"
+    out="$(HOME="$UH" PATH="$UH/.local/bin:/usr/bin:/bin" bash "$SCRIPTS/user-path.sh" "$IL")"
+    [[ "$(readlink "$UH/.local/bin/unitask")" == "$IL/unitask" ]] && pass "--plugin-dir run fills a dangling link" || fail "--plugin-dir run fills a dangling link" "$out"
     ;;
 esac
 

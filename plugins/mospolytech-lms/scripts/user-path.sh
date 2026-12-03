@@ -2,7 +2,8 @@
 # user-path.sh <dir>: makes the programs in <dir> (unitask) runnable from the user's own terminals,
 # not only from Claude's Bash tool. Idempotent; prints "path-added: <what>" only when it changed
 # something, so the SessionStart hook can tell the user to open a new terminal.
-#   Linux, macOS, WSL: symlink ~/.local/bin/<program> -> <dir>/<program>; if ~/.local/bin is not in
+#   Linux, macOS, WSL: symlink ~/.local/bin/<program> -> <dir>/<program> (a --plugin-dir data dir
+#     "*-inline" never replaces a working link); if ~/.local/bin is not in
 #     PATH, a marked block that adds it goes into the existing shell rc files (once).
 #   Windows (Git Bash): <dir> is added to the user's PATH in the registry, which cmd, PowerShell and
 #     new Git Bash windows all read.
@@ -41,6 +42,12 @@ for prog in "$DIR"/*; do
     # Never replace a real program the user installed there; only our own (possibly stale) symlinks.
     if [[ -e "$link" && ! -L "$link" ]]; then
       echo "path-skipped: $link уже существует и это не ссылка плагина"
+      continue
+    fi
+    # A --plugin-dir run (data dir "<plugin>-inline") is a test or development session: it may fill
+    # a missing or dangling link, but must not take over a working one from the installed plugin —
+    # the inline data dir is deleted after tests, which would leave the user without the program.
+    if [[ "$DIR" == *-inline/* && -L "$link" && -e "$link" ]]; then
       continue
     fi
     ln -sfn "$prog" "$link" && echo "path-added: $link"
