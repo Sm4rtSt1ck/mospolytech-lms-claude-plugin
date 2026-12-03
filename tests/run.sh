@@ -192,7 +192,8 @@ for exe in unitask unitask.exe; do
   } > "$UT_DATA/unitask/$exe"
   chmod +x "$UT_DATA/unitask/$exe"
 done
-echo 0.1.0 > "$UT_DATA/unitask/.unitask-version"
+# same version as install.sh pins, so the installer keeps the fake binary
+sed -nE "s/^UNITASK_VERSION=([^ ]+).*/\1/p" "$SCRIPTS/install.sh" > "$UT_DATA/unitask/.unitask-version"
 run_ss() { echo '{}' | CLAUDE_PLUGIN_DATA="$UT_DATA" CLAUDE_PLUGIN_OPTION_WORKSPACE_DIR="$WS3" "$@" bash "$SCRIPTS/session-start.sh"; }
 out="$(run_ss env FAKE_UNITASK_FILE=)"
 [[ -f "$WS3/study/tasks.json" ]] && pass "paths.progress_file honoured" || fail "paths.progress_file honoured" "$out"
