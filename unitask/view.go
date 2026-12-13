@@ -52,10 +52,8 @@ func (m *model) frame(body func(w, h int) string) string {
 }
 
 func (m *model) header() string {
-	h := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true).Render("unitask")
-	if m.filePath != "" {
-		h += m.st.dim.Render(" · " + m.filePath)
-	}
+	title := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true).Render("unitask")
+	h := ""
 	if m.root != nil {
 		if m.viewSem != "" {
 			h += m.st.err.Render(" · архив: " + semLabel(m.viewSem))
@@ -73,7 +71,32 @@ func (m *model) header() string {
 	if m.conflict {
 		h += m.st.err.Render(" · не сохранено")
 	}
-	return ansi.Truncate(h, m.w, "…")
+	// путь к файлу стоит после названия, но место ему отдаётся последним:
+	// семестр («архив: …»), предмет и фильтр важнее, а длинный путь
+	// обрезается слева, чтобы осталось имя файла
+	if m.filePath != "" {
+		avail := m.w - ansi.StringWidth(title) - ansi.StringWidth(h) - ansi.StringWidth(" · ")
+		if p := truncateLeft(m.filePath, avail); p != "" {
+			title += m.st.dim.Render(" · " + p)
+		}
+	}
+	return ansi.Truncate(title+h, m.w, "…")
+}
+
+// truncateLeft укорачивает s до w ячеек, отрезая начало («…/папка/файл»);
+// если места меньше, чем на несколько символов, возвращает пустую строку.
+func truncateLeft(s string, w int) string {
+	if w < 8 {
+		return ""
+	}
+	if ansi.StringWidth(s) <= w {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && ansi.StringWidth(string(r))+1 > w {
+		r = r[1:]
+	}
+	return "…" + string(r)
 }
 
 func (m *model) footer() string {

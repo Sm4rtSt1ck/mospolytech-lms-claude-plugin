@@ -147,3 +147,20 @@ func TestOpenKeys(t *testing.T) {
 		t.Errorf("раздел «Источники» в карточке:\n%s", v)
 	}
 }
+
+// A long file path (macOS temp folders, deep workspaces) gives way to the semester and subject
+// labels and keeps its end, the file name.
+func TestHeaderLongPath(t *testing.T) {
+	m, _ := subjectModel(t)
+	m.filePath = "/var/folders/" + strings.Repeat("x", 200) + "/progress.json"
+	m.groupFilter = "Веб-разработка"
+	h := ansi.Strip(m.header())
+	for _, want := range []string{"осень 2026", "предмет: Веб-разработка", "…", "/progress.json"} {
+		if !strings.Contains(h, want) {
+			t.Errorf("header without %q: %s", want, h)
+		}
+	}
+	if w := ansi.StringWidth(h); w > 110 {
+		t.Errorf("header is %d cells wide in a 110-cell terminal", w)
+	}
+}

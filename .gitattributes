@@ -1,0 +1,2 @@
+# Test data is compared byte for byte after a parse/write round trip: keep LF on Windows checkouts too.
+unitask/testdata/** text eol=lf
