@@ -97,6 +97,22 @@ jobs:
           bash plugins/mospolytech-lms/scripts/install.sh
       # Claude Code spawns the server from the plugin's .mcp.json exactly as for a user, including
       # the ${CLAUDE_PLUGIN_DATA} substitution and the command without .exe on Windows.
+      # `mcp list` skips servers of an untrusted folder; accept the trust dialog for the checkout
+      # (both slash styles: on Windows the key may use either).
+      - name: Trust the checkout folder
+        run: |
+          node -e '
+            const fs = require("fs"), path = require("path"), os = require("os");
+            const file = path.join(os.homedir(), ".claude.json");
+            let cfg = {};
+            try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+            cfg.projects = cfg.projects || {};
+            const cwd = process.cwd();
+            for (const key of new Set([cwd, cwd.replace(/\\/g, "/")])) {
+              cfg.projects[key] = { ...(cfg.projects[key] || {}), hasTrustDialogAccepted: true };
+            }
+            fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+          '
       - name: Claude Code connects to the plugin's MCP server
         run: |
           out="$(claude --plugin-dir plugins/mospolytech-lms mcp list 2>&1)"
