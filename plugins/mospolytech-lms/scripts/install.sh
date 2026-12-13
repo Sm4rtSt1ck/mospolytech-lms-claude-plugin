@@ -11,7 +11,7 @@ set -uo pipefail
 MOODLE_MCP_VERSION=0.2.1   # bump together with expected_sha256 below
 TYPST_VERSION=0.15.1
 PANDOC_VERSION=3.13
-UNITASK_VERSION=0.2.0      # set together with the unitask checksums by .github/workflows/unitask-release.yml
+UNITASK_VERSION=0.2.1      # set together with the unitask checksums by .github/workflows/unitask-release.yml
 UNITASK_REPO=Sm4rtSt1ck/mospolytech-lms-claude-plugin
 
 ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -56,11 +56,11 @@ expected_sha256() {
     pandoc-3.13-x86_64-macOS.zip)                      echo 1823278715aa405aaf21b59cde5dc789346aa8d4fc307467f9a9ee84162bedc5 ;;
     pandoc-3.13-windows-x86_64.zip)                    echo 23e1f2e978a3df80db8bf65c9c59534f41a23140480cfb4f783a882ab7dc6a4e ;;
     # unitask:begin — written by .github/workflows/unitask-release.yml, do not edit by hand
-    unitask-0.2.0-aarch64-apple-darwin.tar.gz)         echo 7b5936df84eaa31bd4b63279ea21f318b58842c7991f254cdec929ea7aec18e1 ;;
-    unitask-0.2.0-aarch64-unknown-linux-gnu.tar.gz)    echo a957fcee2076d0b9515783a86880146e1c4df4f352b007ea2d3b93bedd14df7f ;;
-    unitask-0.2.0-x86_64-apple-darwin.tar.gz)          echo bd21052144ac9ed9994062c6a656b30edaf21e22f860e05abc87fa59dfba34ee ;;
-    unitask-0.2.0-x86_64-unknown-linux-gnu.tar.gz)     echo 825df81220813a3fa9c4f217783519db8d09a7ac2b7683d342878f66e90614bd ;;
-    unitask-0.2.0-x86_64-pc-windows-msvc.zip)          echo fc3ca1e995401a6a5b56f34f153d48fd2b368920bc39bb5bd9c8b6e0b46c8a49 ;;
+    unitask-0.2.1-aarch64-apple-darwin.tar.gz)         echo 36451c09d49ff74d325cd13972a4d0224216075712379eab35c74d02c6f54847 ;;
+    unitask-0.2.1-aarch64-unknown-linux-gnu.tar.gz)    echo e46250d2228005ab1bba3c9e1a369a24dcbe66371c5ac2924567d9d983051895 ;;
+    unitask-0.2.1-x86_64-apple-darwin.tar.gz)          echo 53c05520f30150bdc341ad9996f9183184ee4d9a7d70a5ec631826fcc4006a27 ;;
+    unitask-0.2.1-x86_64-unknown-linux-gnu.tar.gz)     echo 3f24648f1d7aded24cdcd6589bbf6e94253a8b00a71ec59b7274d6eef0c9c6da ;;
+    unitask-0.2.1-x86_64-pc-windows-msvc.zip)          echo f64953605b3380cfa20efdb70bbba76d5d84d651bad8f75a69cc97ca988393c4 ;;
     # unitask:end
   esac
 }
