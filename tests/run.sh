@@ -347,6 +347,31 @@ ensure_shared_lock "$TMP/tg.env" >/dev/null; ensure_shared_lock "$TMP/tg.env" >/
 [[ "$(grep -c '^TELEGRAM_SESSION_LOCK=shared$' "$TMP/tg.env")" == 1 ]] && pass "shared session lock added once" || fail "shared session lock added once" "$(cat "$TMP/tg.env")"
 printf 'TELEGRAM_SESSION_LOCK=exclusive\n' > "$TMP/tg2.env"; ensure_shared_lock "$TMP/tg2.env" >/dev/null
 grep -qx 'TELEGRAM_SESSION_LOCK=exclusive' "$TMP/tg2.env" && pass "explicit session lock kept" || fail "explicit session lock kept"
+eval "$(sed -n '/^forget_session()/,/^}$/p' "$SCRIPTS/setup.sh")"
+forget_session "$TMP/tg.env"
+! grep -q '^TELEGRAM_SESSION_STRING' "$TMP/tg.env" && grep -qx 'TELEGRAM_API_ID=1' "$TMP/tg.env" && grep -qx 'TELEGRAM_SESSION_LOCK=shared' "$TMP/tg.env" \
+  && pass "relogin forgets default and labelled sessions, keeps api_id" || fail "relogin forgets default and labelled sessions, keeps api_id" "$(cat "$TMP/tg.env")"
+# A registered telegram-mcp whose session was ended elsewhere: setup.sh must not say "connected".
+# Fake uv answers the session check with $FAKE_UV_RC (0 signed in, 3 signed out, 4 unknown).
+TH="$TMP/tghome"; TS="$TH/.local/share/mospolytech-lms/telegram-mcp"; mkdir -p "$TS/.venv" "$TH/fbin"
+printf '{"mcpServers": {"telegram": {"command": "uv"}}}\n' > "$TH/.claude.json"
+printf 'TELEGRAM_API_ID=1\nTELEGRAM_API_HASH=x\nTELEGRAM_SESSION_STRING=old\n' > "$TS/.env"
+printf '#!/usr/bin/env bash\nexit "${FAKE_UV_RC:-0}"\n' > "$TH/fbin/uv"; chmod +x "$TH/fbin/uv"
+if [[ -z "${LOCALAPPDATA:-}" ]]; then  # on Windows telegram-mcp lives under LOCALAPPDATA, not HOME
+  tg_run() { HOME="$TH" XDG_DATA_HOME= PATH="$TH/fbin:/usr/bin:/bin" FAKE_UV_RC=$1 bash "$SCRIPTS/setup.sh" "${@:2}" 2>&1 </dev/null; }
+  out="$(tg_run 3 telegram)"; code=$?
+  [[ $code != 0 && "$out" == *"недействительна"* && "$out" == *"telegram relogin"* && "$out" != *"ничего не меняю"* ]] \
+    && pass "signed-out Telegram session asks for relogin" || fail "signed-out Telegram session asks for relogin" "exit $code: $out"
+  grep -qx 'TELEGRAM_SESSION_STRING=old' "$TS/.env" && pass "no terminal: session kept until relogin" || fail "no terminal: session kept until relogin" "$(cat "$TS/.env")"
+  out="$(tg_run 0 telegram)"; code=$?
+  [[ $code == 0 && "$out" == *"вход в Telegram действует"* ]] && pass "working Telegram session left alone" || fail "working Telegram session left alone" "exit $code: $out"
+  out="$(tg_run 4 telegram)"; code=$?
+  [[ $code == 0 && "$out" == *"проверить вход не удалось"* ]] && pass "unknown session state is not a relogin" || fail "unknown session state is not a relogin" "exit $code: $out"
+  out="$(tg_run 3 status)"
+  [[ "$out" == *"сессия Telegram недействительна"* ]] && pass "status shows a signed-out Telegram session" || fail "status shows a signed-out Telegram session" "$out"
+  out="$(tg_run 0 telegram relogin)"; code=$?
+  [[ $code != 0 && "$out" == *"Нужен новый вход"* ]] && pass "telegram relogin needs a terminal" || fail "telegram relogin needs a terminal" "exit $code: $out"
+fi
 
 echo "== typst-gost"
 DOC="$TMP/doc"

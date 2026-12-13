@@ -5,7 +5,9 @@
 #   setup.sh                  status and a menu of what can be added
 #   setup.sh status           status only
 #   setup.sh lms              LMS token (same as login.sh)
-#   setup.sh telegram         telegram-mcp: read-only access to your Telegram chats
+#   setup.sh telegram         telegram-mcp: read-only access to your Telegram chats; if it is
+#                             already connected, checks that the Telegram session still works
+#   setup.sh telegram relogin sign in to Telegram again (the session was ended or revoked)
 #   setup.sh lk               mospolytech-mcp in Docker: schedule, messages and notifications of the
 #                             student portal (lk.mospolytech.ru)
 #   setup.sh lk --down        stop the portal server (data is kept)
@@ -116,7 +118,13 @@ status() {
   fi
   say ""
   say "Необязательно"
-  if mcp_registered telegram; then ok "Telegram (telegram-mcp) подключён"
+  if mcp_registered telegram; then
+    case "$(tg_session_state)" in
+      ok)      ok "Telegram (telegram-mcp) подключён, вход в Telegram действует" ;;
+      bad)     bad "Telegram подключён, но сессия Telegram недействительна (вход завершён) — $(in_terminal "telegram relogin")" ;;
+      unknown) no "Telegram (telegram-mcp) подключён; проверить вход не удалось (нет связи с Telegram?)" ;;
+      *)       ok "Telegram (telegram-mcp) подключён (сервер подключён не через setup.sh — вход не проверяется)" ;;
+    esac
   else no "Telegram не подключён — setup.sh telegram"; fi
   if mcp_registered mospolytech; then ok "Личный кабинет (mospolytech-mcp) подключён"
   else no "Личный кабинет не подключён — setup.sh lk (нужен Docker)"; fi
@@ -181,7 +189,12 @@ settings_status() {
 # Opens a file in the user's editor; without a terminal only prints the path.
 open_file() {
   local f=$1
-  if tty_ok && [[ -n "${VISUAL:-${EDITOR:-}}" ]]; then "${VISUAL:-$EDITOR}" "$f"; return; fi
+  if tty_ok && [[ -n "${VISUAL:-${EDITOR:-}}" ]]; then
+    # VISUAL/EDITOR may carry arguments ("code --wait"): split on spaces, as git and others do.
+    local -a ed
+    read -r -a ed <<< "${VISUAL:-$EDITOR}"
+    if [[ -n "${ed[0]:-}" ]] && command -v "${ed[0]}" >/dev/null; then "${ed[@]}" "$f"; return; fi
+  fi
   if command -v code >/dev/null; then code "$(native "$f")"; return; fi
   if tty_ok; then
     if is_windows; then start "" "$(native "$f")"; return; fi
@@ -515,14 +528,55 @@ ensure_shared_lock() {
   ok "TELEGRAM_SESSION_LOCK=shared добавлен в .env (несколько сессий Claude Code делят одну сессию Telegram)"
 }
 
+# tg_session_state: ok | bad | unknown for the session in our telegram-mcp's .env; prints nothing
+# when telegram-mcp was not installed by this script (a server the user connected themselves).
+tg_session_state() {
+  local dir="$STATE/telegram-mcp" uv rc
+  [[ -f "$dir/.env" && -d "$dir/.venv" ]] || return 0
+  uv="$(find_uv)" || { printf 'unknown'; return 0; }
+  (cd "$dir" && "$uv" run -q --frozen python "$(native "$ROOT/scripts/tg-session-check.py")") >/dev/null 2>&1
+  rc=$?
+  case $rc in 0) printf 'ok' ;; 3) printf 'bad' ;; *) printf 'unknown' ;; esac
+}
+
+# Drops every saved session from .env (api_id and api_hash stay), so the login below asks again.
+# Labelled ones go too: promote_labelled_session would otherwise bring the old session back.
+forget_session() {
+  local envf=$1
+  [[ -f "$envf" ]] || return 0
+  (umask 077; grep -v '^TELEGRAM_SESSION_STRING\(_[A-Za-z0-9_]*\)\{0,1\}=' "$envf" > "$envf.tmp"; mv "$envf.tmp" "$envf")
+  chmod 600 "$envf" 2>/dev/null || true
+}
+
 telegram() {
-  local dir="$STATE/telegram-mcp" uv
+  local dir="$STATE/telegram-mcp" uv mode="${1:-}" registered=""
+  [[ -z "$mode" || "$mode" == relogin ]] || die "неизвестная команда: telegram $mode (setup.sh telegram [relogin])"
   ensure_shared_lock "$dir/.env"
   if mcp_registered telegram; then
-    ok "telegram уже подключён к Claude Code — ничего не меняю"
-    say "  (плагину нужен сервер с именем telegram; если он подключён с правом отправки, агенты всё равно только читают)"
-    return 0
+    registered=1
+    if [[ ! -f "$dir/.env" ]]; then
+      ok "telegram уже подключён к Claude Code (не через setup.sh) — ничего не меняю"
+      say "  (плагину нужен сервер с именем telegram; если он подключён с правом отправки, агенты всё равно только читают;"
+      say "  если он не запускается или вход в Telegram завершён — войдите заново средствами этого сервера)"
+      return 0
+    fi
+    if [[ "$mode" != relogin ]]; then
+      case "$(tg_session_state)" in
+        ok)
+          ok "telegram подключён к Claude Code, вход в Telegram действует — ничего не меняю"
+          say "  (войти другим аккаунтом: setup.sh telegram relogin)"
+          return 0 ;;
+        unknown)
+          no "telegram подключён к Claude Code, но проверить вход не удалось (нет связи с Telegram?)"
+          say "  Если в Claude Code сервер telegram не запускается — setup.sh telegram relogin"
+          return 0 ;;
+        *)
+          bad "сессия Telegram недействительна (вход завершён на другом устройстве или истёк) — нужен новый вход"
+          mode=relogin ;;
+      esac
+    fi
   fi
+  [[ "$mode" != relogin ]] || tty_ok || die "Нужен новый вход в Telegram. Запустите $(in_terminal "telegram relogin")"
   command -v git >/dev/null || die "нужен git"
   if ! uv="$(find_uv)"; then
     say "telegram-mcp ставится через uv (менеджер Python-окружений, ставится в домашнюю папку без sudo)."
@@ -564,6 +618,10 @@ telegram() {
   fi
   chmod 600 "$envf" 2>/dev/null || true
   ensure_shared_lock "$envf"
+  if [[ "$mode" == relogin ]]; then
+    forget_session "$envf"
+    ok "старая сессия удалена из .env (api_id и api_hash остались)"
+  fi
   promote_labelled_session "$envf"
   if ! grep -q '^TELEGRAM_SESSION_STRING=.' "$envf"; then
     tty_ok || die "Дальше нужен вход в Telegram. Запустите $(in_terminal telegram)"
@@ -576,7 +634,15 @@ telegram() {
       || die "сессия не сохранена в $envf (на последний вопрос генератора нужно ответить y). Повторите setup.sh telegram"
     chmod 600 "$envf" 2>/dev/null || true
   fi
-  ok "вход в Telegram выполнен (ключи — в $envf, доступ только у вас)"
+  case "$(tg_session_state)" in
+    ok)      ok "вход в Telegram выполнен (ключи — в $envf, доступ только у вас)" ;;
+    bad)     die "сессия в $envf не действует — повторите setup.sh telegram relogin" ;;
+    *)       no "сессия сохранена в $envf, но проверить её не удалось (нет связи с Telegram?)" ;;
+  esac
+  if [[ -n "$registered" ]]; then
+    ok "Telegram уже подключён к Claude Code. Перезапустите сессию Claude Code или в /mcp выберите telegram → Reconnect."
+    return 0
+  fi
 
   have_claude || die "команда claude не найдена; подключите вручную: claude mcp add --scope user telegram -e TELEGRAM_EXPOSED_TOOLS=read-only+download_media -e TELEGRAM_TRANSCRIBE=off -- \"$(native "$uv")\" --directory \"$(native "$dir")\" run telegram-mcp"
   # Read-only: the plugin never writes to chats. download_media saves attachments locally and is not
@@ -622,7 +688,7 @@ case "${1:-}" in
   "")        menu ;;
   status)    status ;;
   lms|login) shift; lms "$@" ;;
-  telegram|tg) telegram ;;
+  telegram|tg) shift; telegram "${1:-}" ;;
   lk)        shift; lk "$@" ;;
   edit|open) shift; edit_settings "${1:-}" ;;
   -h|--help|help) sed -n '2,/^set /p' "${BASH_SOURCE[0]}" | grep '^#' | sed 's/^# \{0,1\}//' ;;
