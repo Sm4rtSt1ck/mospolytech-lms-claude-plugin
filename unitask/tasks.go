@@ -39,7 +39,9 @@ func discover(full, scope *Node, statusField, skipKey string) ([]Task, []Group) 
 	// Первый проход – находим ключи, под которыми лежат списки задач.
 	// Второй – считаем списками задач и пустые массивы с теми же ключами,
 	// чтобы в «пустой» предмет тоже можно было добавить задачу.
-	listKeys := map[string]bool{}
+	// defaultListKey – ключ списка задач в формате progress.json плагина: по нему
+	// распознаётся и пустой предмет в файле, где ещё нет ни одной задачи.
+	listKeys := map[string]bool{defaultListKey: true}
 	var tasks []Task
 	var groups []Group
 
@@ -83,6 +85,8 @@ func discover(full, scope *Node, statusField, skipKey string) ([]Task, []Group) 
 	walk(scope, nil, nil, nil, nil, false)
 	return tasks, groups
 }
+
+const defaultListKey = "tasks"
 
 func isTaskList(n *Node, statusField string) bool {
 	for _, it := range n.Items {

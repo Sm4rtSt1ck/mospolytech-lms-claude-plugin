@@ -598,7 +598,7 @@ func emptyLike(v *Node) *Node {
 }
 
 func (m *model) startNewTask() {
-	if len(m.groups) == 0 && m.groupTemplate(nil) == nil {
+	if len(m.groups) == 0 && m.groupTemplate(nil) == nil { // корень файла – не объект
 		m.setMsg("в файле не найдено ни одного списка задач (массива объектов с полем «"+m.cfg.StatusField+"»)", true)
 		return
 	}
@@ -619,6 +619,8 @@ func (m *model) startNewTask() {
 			for _, f := range tmpl.Fields {
 				n.Fields = append(n.Fields, Field{f.Key, emptyLike(f.Val)})
 			}
+		} else {
+			n = m.defaultTask()
 		}
 		if n.Get("id") != nil {
 			ids := map[string]bool{}
@@ -663,14 +665,6 @@ func (m *model) startNewTask() {
 		cur = t.List
 	}
 	m.pickGroup("В какой предмет добавить задачу?", cur, func(list *Node, isNew bool, name string) {
-		if isNew {
-			tmpl := m.groupTemplate(cur)
-			if tmpl == nil {
-				m.setMsg("не удалось понять, куда в файле добавить предмет", true)
-				return
-			}
-			m.mutate(func() { list = m.newGroupNode(tmpl, name) })
-		}
 		create(list)
 	})
 }

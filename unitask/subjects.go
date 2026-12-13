@@ -39,12 +39,17 @@ func (m *model) openSubjectPicker() { m.openSubjectPickerAt(nil) }
 
 // openSubjectPickerAt – список предметов с курсором на at (или на открытом).
 func (m *model) openSubjectPickerAt(at *Node) {
-	if len(m.groups) == 0 {
-		m.setMsg("в файле нет предметов", true)
-		return
-	}
 	p := &picker{title: "Предмет", items: []string{"Все предметы"}, hints: []string{fmt.Sprintf("%d", len(m.tasks))},
-		help: "↑↓ выбор · enter открыть · F2 переименовать · esc отмена"}
+		help: "↑↓ выбор · enter открыть · F2 переименовать · esc отмена", addLabel: "+ новый предмет…"}
+	p.onAdd = func() {
+		m.addSubjectPrompt(at, func(list *Node) {
+			if g := m.groupOfList(list); g != nil {
+				m.groupFilter = g.Name
+				m.clampSel()
+				m.setMsg("предмет «"+g.Name+"» добавлен; n – новая задача, e – сведения о предмете", false)
+			}
+		})
+	}
 	for i, g := range m.groups {
 		p.items = append(p.items, g.Name)
 		p.hints = append(p.hints, m.doneHint(g.List))
@@ -195,7 +200,62 @@ func (m *model) groupTemplate(prefer *Node) *Group {
 			}
 		}
 	}
-	return nil
+	return m.defaultGroup()
+}
+
+// defaultGroup – образец предмета по формату progress.json плагина
+// (subjects.<ключ>.tasks): им создаётся первый предмет в файле, где
+// предметов ещё нет (новый progress.json).
+func (m *model) defaultGroup() *Group {
+	if root := m.semRoot(); root == nil || root.Kind != KObject {
+		return nil
+	}
+	own := &Node{Kind: KObject}
+	own.Set("name", NewString(""))
+	own.Set("aliases", &Node{Kind: KArray})
+	own.Set("teacher", NewString(""))
+	own.Set("lms_course_id", NewNull())
+	own.Set("notes", &Node{Kind: KArray})
+	own.Set("sources", &Node{Kind: KArray})
+	own.Set(defaultListKey, &Node{Kind: KArray})
+	return &Group{Owner: own, ListKey: defaultListKey, Path: []string{"subjects", "", defaultListKey}}
+}
+
+// defaultTask – поля новой записи, когда в файле нет ни одной задачи-образца.
+func (m *model) defaultTask() *Node {
+	n := &Node{Kind: KObject}
+	n.Set("id", NewString(""))
+	n.Set(m.cfg.TitleField, NewString(""))
+	n.Set(m.cfg.TypeField, NewString("other"))
+	n.Set(m.cfg.KindField, NewString("task"))
+	n.Set("deadline", NewNull())
+	n.Set(m.cfg.StatusField, NewString(""))
+	n.Set(m.cfg.DoneDateField, NewNull())
+	n.Set("notes", NewString(""))
+	n.Set("sources", &Node{Kind: KArray})
+	return n
+}
+
+// addSubjectPrompt спрашивает название и создаёт пустой предмет в текущем
+// семестре; after получает его список задач.
+func (m *model) addSubjectPrompt(prefer *Node, after func(list *Node)) {
+	tmpl := m.groupTemplate(prefer)
+	if tmpl == nil {
+		m.setMsg("не удалось понять, куда в файле добавить предмет", true)
+		return
+	}
+	in := newInput("")
+	in.Focus()
+	m.prompt = &promptBox{title: "Название нового предмета:", input: in, onOK: func(name string) {
+		if name == "" {
+			return
+		}
+		var list *Node
+		m.mutate(func() { list = m.newGroupNode(tmpl, name) })
+		if after != nil {
+			after(list)
+		}
+	}}
 }
 
 // ensureContainer проходит по пути segs от scope, создавая недостающие
@@ -303,18 +363,7 @@ func (m *model) pickGroup(title string, cur *Node, onList func(list *Node, isNew
 	}
 	p.onPick = func(i int) { onList(m.groups[i].List, false, "") }
 	p.onAdd = func() {
-		tmpl := m.groupTemplate(cur)
-		if tmpl == nil {
-			m.setMsg("не удалось понять, куда в файле добавить предмет", true)
-			return
-		}
-		in := newInput("")
-		in.Focus()
-		m.prompt = &promptBox{title: "Название нового предмета:", input: in, onOK: func(name string) {
-			if name != "" {
-				onList(nil, true, name)
-			}
-		}}
+		m.addSubjectPrompt(cur, func(list *Node) { onList(list, true, "") })
 	}
 	m.picker = p
 }
@@ -340,11 +389,7 @@ func (m *model) reassignTask(n *Node) {
 		if !isNew && list == from {
 			return
 		}
-		tmpl := m.groupTemplate(from)
 		m.mutate(func() {
-			if isNew {
-				list = m.newGroupNode(tmpl, name)
-			}
 			removeItem(from, n)
 			list.Items = append(list.Items, n)
 		})
