@@ -46,6 +46,26 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -trimpath -o /dev/null . && echo "ok $t"
           done
 
+  # The release builds unitask for Windows too; run its tests there (file paths, opening files and
+  # links, config location) and on macOS, not only on Linux.
+  unitask-test:
+    name: unitask go test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: unitask
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: unitask/go.mod
+          cache-dependency-path: unitask/go.sum
+      - run: go test ./...
+
   tests:
     name: Scripts (${{ matrix.os }})
     strategy:

@@ -353,12 +353,17 @@ forget_session "$TMP/tg.env"
   && pass "relogin forgets default and labelled sessions, keeps api_id" || fail "relogin forgets default and labelled sessions, keeps api_id" "$(cat "$TMP/tg.env")"
 # A registered telegram-mcp whose session was ended elsewhere: setup.sh must not say "connected".
 # Fake uv answers the session check with $FAKE_UV_RC (0 signed in, 3 signed out, 4 unknown).
-TH="$TMP/tghome"; TS="$TH/.local/share/mospolytech-lms/telegram-mcp"; mkdir -p "$TS/.venv" "$TH/fbin"
+# On Windows setup.sh keeps telegram-mcp under %LOCALAPPDATA%, elsewhere under ~/.local/share.
+TH="$TMP/tghome"; TS="$TH/.local/share/mospolytech-lms/telegram-mcp"; LAD=""
+if [[ -n "${LOCALAPPDATA:-}" ]] && command -v cygpath >/dev/null; then
+  LAD="$(cygpath -w "$TH/lad")"; TS="$TH/lad/mospolytech-lms/telegram-mcp"
+fi
+mkdir -p "$TS/.venv" "$TH/fbin"
 printf '{"mcpServers": {"telegram": {"command": "uv"}}}\n' > "$TH/.claude.json"
 printf 'TELEGRAM_API_ID=1\nTELEGRAM_API_HASH=x\nTELEGRAM_SESSION_STRING=old\n' > "$TS/.env"
 printf '#!/usr/bin/env bash\nexit "${FAKE_UV_RC:-0}"\n' > "$TH/fbin/uv"; chmod +x "$TH/fbin/uv"
-if [[ -z "${LOCALAPPDATA:-}" ]]; then  # on Windows telegram-mcp lives under LOCALAPPDATA, not HOME
-  tg_run() { HOME="$TH" XDG_DATA_HOME= PATH="$TH/fbin:/usr/bin:/bin" FAKE_UV_RC=$1 bash "$SCRIPTS/setup.sh" "${@:2}" 2>&1 </dev/null; }
+{
+  tg_run() { HOME="$TH" XDG_DATA_HOME= LOCALAPPDATA="$LAD" PATH="$TH/fbin:/usr/bin:/bin" FAKE_UV_RC=$1 bash "$SCRIPTS/setup.sh" "${@:2}" 2>&1 </dev/null; }
   out="$(tg_run 3 telegram)"; code=$?
   [[ $code != 0 && "$out" == *"недействительна"* && "$out" == *"telegram relogin"* && "$out" != *"ничего не меняю"* ]] \
     && pass "signed-out Telegram session asks for relogin" || fail "signed-out Telegram session asks for relogin" "exit $code: $out"
@@ -371,7 +376,7 @@ if [[ -z "${LOCALAPPDATA:-}" ]]; then  # on Windows telegram-mcp lives under LOC
   [[ "$out" == *"сессия Telegram недействительна"* ]] && pass "status shows a signed-out Telegram session" || fail "status shows a signed-out Telegram session" "$out"
   out="$(tg_run 0 telegram relogin)"; code=$?
   [[ $code != 0 && "$out" == *"Нужен новый вход"* ]] && pass "telegram relogin needs a terminal" || fail "telegram relogin needs a terminal" "exit $code: $out"
-fi
+}
 
 echo "== typst-gost"
 DOC="$TMP/doc"
