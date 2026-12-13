@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # Checks that the Telegram session telegram-mcp uses is still signed in. setup.sh runs it inside
 # telegram-mcp's own environment (uv run --directory <telegram-mcp> python <this file>), so
 # telethon and python-dotenv come from there; .env is read from the current directory.
